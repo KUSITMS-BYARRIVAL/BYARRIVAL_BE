@@ -68,6 +68,15 @@ if grep -Eq '^GRAFANA_ADMIN_PASSWORD=.+' .env; then
 else
   log ".env에 GRAFANA_ADMIN_PASSWORD가 없어 Grafana를 띄우지 않습니다."
 fi
+# 로그·메트릭을 Grafana Cloud로 보내는 수집기(Alloy). LOKI_TOKEN이 있을 때만 띄운다.
+# Alloy가 없으면 Prometheus의 remote_write가 실패해 경고만 남고 로컬 수집은 계속된다.
+if grep -Eq '^LOKI_TOKEN=.+' .env; then
+  if ! "${COMPOSE[@]}" up -d --no-deps --force-recreate alloy; then
+    log "Alloy를 띄우지 못했습니다. 앱 배포는 계속합니다."
+  fi
+else
+  log ".env에 LOKI_TOKEN이 없어 Alloy(로그·메트릭 수집기)를 띄우지 않습니다."
+fi
 
 # cron 등록(서버 시간대 KST). 이미 등록돼 있으면 그대로 둔다
 register_cron() {

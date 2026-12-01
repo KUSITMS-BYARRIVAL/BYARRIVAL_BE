@@ -744,6 +744,39 @@
           "legendFormat": "전체"
         }
       ]
+    },
+    {
+      "id": 19,
+      "title": "앱·Nginx 로그 (Loki)",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 12
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{job=\"byarrival\"}",
+          "queryType": "range"
+        }
+      ]
     }
   ]
 }
