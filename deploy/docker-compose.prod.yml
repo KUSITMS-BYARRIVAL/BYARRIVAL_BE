@@ -15,6 +15,10 @@ x-app: &app
     TZ: Asia/Seoul
   restart: unless-stopped
   stop_grace_period: 30s
+  # 힙은 .env의 JAVA_OPTS(-Xmx768m)로 고정하고, 그 위에 비힙(메타스페이스·스레드·코드캐시·다이렉트버퍼) 여유를
+  # 더해 컨테이너 상한을 둔다. 배포 중 blue+green이 같이 떠도(2×1200m) Postgres·Redis·모니터링과 함께
+  # 4GB 안에 들어온다(근거는 deploy/README.md "앱 컨테이너 메모리 제한"). perf도 같은 1200m으로 잰다.
+  mem_limit: 1200m
   logging: *default-logging
 
 services:
