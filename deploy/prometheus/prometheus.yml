@@ -7,6 +7,18 @@ global:
 rule_files:
   - /etc/prometheus/rules/*.yml
 
+# 운영 메트릭을 로컬 Alloy로 보내고, Alloy가 Grafana Cloud로 전달한다.
+# Grafana Cloud 접속 정보·토큰은 Alloy가 .env에서 읽으므로 여기에는 비밀도 환경별 값도 두지 않는다.
+# (예전에는 서버 prometheus.yml에만 수동으로 remote_write를 넣어 배포 때마다 지워졌다. 이제 저장소에 둔다.)
+# 무료 한도(활성 시계열 1만 개)를 넘지 않도록 운영 대시보드가 쓰는 메트릭만 보낸다.
+# Alloy가 떠 있지 않으면 전송이 실패해 경고 로그가 남지만 로컬 수집·대시보드는 영향받지 않는다.
+remote_write:
+  - url: http://alloy:9999/api/v1/metrics/write
+    write_relabel_configs:
+      - source_labels: [__name__]
+        action: keep
+        regex: "byarrival:.*|byarrival_.*|up|http_server_requests_seconds_(bucket|count)|hikaricp_connections_(active|max|pending)|jvm_memory_used_bytes|tomcat_threads_(busy_threads|config_max_threads)|node_cpu_seconds_total|node_filesystem_(avail|size)_bytes|node_memory_(MemAvailable|MemTotal)_bytes|pg_database_size_bytes|pg_stat_activity_count|pg_stat_database_deadlocks|probe_success|probe_ssl_earliest_cert_expiry"
+
 alerting:
   alertmanagers:
     - static_configs:

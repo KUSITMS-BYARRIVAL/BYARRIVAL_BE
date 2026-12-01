@@ -1,0 +1,84 @@
+// BYARRIVAL 로그·메트릭 수집기(Grafana Alloy).
+// 서버에는 수집기만 두고 Loki/Prometheus 저장소는 Grafana Cloud(무료 티어)를 쓴다.
+// Grafana Cloud 접속 정보는 저장소에 두지 않고 .env → 컨테이너 환경변수 → sys.env 로 읽는다.
+//
+// 하는 일
+//   1) 앱(blue/green)·Nginx 컨테이너 로그를 Docker API로 읽어 Grafana Cloud Loki로 보낸다.
+//   2) 로컬 Prometheus가 remote_write로 보낸 메트릭을 받아 Grafana Cloud로 전달한다.
+//      (prometheus.yml에는 비밀·환경별 값을 두지 않으려고 Grafana Cloud 연동을 Alloy로 모았다)
+
+// ── 로그 ───────────────────────────────────────────────────────────────────────
+
+// 떠 있는 컨테이너를 Docker API로 발견한다. 소켓은 docker-compose에서 읽기전용으로 마운트한다.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "byarrival" {
+  targets = discovery.docker.containers.targets
+
+  // 앱(blue/green)과 Nginx 컨테이너만 수집한다. DB·Redis·exporter 등은 제외해 전송량을 줄인다.
+  // 더 수집하려면 이 정규식만 넓히면 된다.
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(byarrival-app-.*|byarrival-nginx)"
+    action        = "keep"
+  }
+
+  // 컨테이너 이름을 container 라벨로 (Docker가 붙이는 앞의 / 제거)
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  // compose 서비스 이름(app-blue, app-green, nginx)을 service 라벨로
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "byarrival" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.byarrival.output
+  forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("LOKI_URL") + "/loki/api/v1/push"
+    basic_auth {
+      username = sys.env("LOKI_USER")
+      password = sys.env("LOKI_TOKEN")
+    }
+  }
+
+  // Nginx 접근 로그는 JSON으로 남기므로(Grafana에서 `| json`으로 푼다) 필드를 라벨로 올리지 않는다.
+  // 라벨 카디널리티를 낮게 유지하려고 고정 라벨만 붙인다.
+  external_labels = {
+    job  = "byarrival",
+    host = "byarrival-prod",
+  }
+}
+
+// ── 메트릭 (Prometheus → Alloy → Grafana Cloud) ────────────────────────────────
+
+// 로컬 Prometheus의 remote_write를 받는다. compose 네트워크 안에서만 접근한다(호스트 포트 미개방).
+prometheus.receive_http "from_prometheus" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 9999
+  }
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("PROM_REMOTE_WRITE_URL")
+    basic_auth {
+      username = sys.env("PROM_REMOTE_WRITE_USER")
+      password = sys.env("PROM_REMOTE_WRITE_TOKEN")
+    }
+  }
+}

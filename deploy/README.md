@@ -65,7 +65,7 @@ Grafana 접속:
 ssh -L 3000:127.0.0.1:3000 ubuntu@<서버 IP>
 ```
 
-터널을 연 채로 브라우저에서 `http://localhost:3000`에 `admin` / `GRAFANA_ADMIN_PASSWORD`로 로그인합니다. Prometheus 데이터 소스는 자동으로 등록됩니다. `BYARRIVAL 운영` 대시보드(p95, 5xx, API별 p95, DB, 서버 자원, 백업)도 자동으로 등록됩니다. 고칠 때는 `deploy/grafana/dashboards/byarrival.json`을 바꿉니다.
+터널을 연 채로 브라우저에서 `http://localhost:3000`에 `admin` / `GRAFANA_ADMIN_PASSWORD`로 로그인합니다. Prometheus 데이터 소스는 자동으로 등록됩니다. `.env`에 `LOKI_*`가 있으면 Grafana Cloud Loki 데이터 소스도 자동으로 등록되어, `BYARRIVAL 운영` 대시보드 맨 아래 `앱·Nginx 로그` 패널에서 로그를 볼 수 있습니다. `BYARRIVAL 운영` 대시보드(p95, 5xx, API별 p95, DB, 서버 자원, 백업, 로그)를 고칠 때는 `deploy/grafana/dashboards/byarrival.json`을 바꿉니다.
 
 앱이 따로 남기는 메트릭:
 
@@ -78,6 +78,20 @@ ssh -L 3000:127.0.0.1:3000 ubuntu@<서버 IP>
 | `byarrival_feed_deactivated_total` | 연속 실패로 자동 비활성화한 Feed 수 |
 
 blue/green 중 쉬고 있는 쪽은 꺼져 있으므로 Prometheus Targets에서 한쪽이 DOWN으로 보이는 것이 정상입니다.
+
+### 로그 수집 (Alloy → Grafana Cloud Loki)
+
+Docker 로그는 컨테이너당 10MB×3개까지만 남아, 장애가 난 뒤에는 원인 로그가 이미 지워져 있을 수 있습니다. 그래서 수집기 **Alloy**가 앱(blue/green)·Nginx 컨테이너 로그를 모아 **Grafana Cloud Loki**(무료 티어)로 보냅니다. 서버 부담을 줄이려고 Loki를 직접 띄우지 않고 서버에는 수집기만 둡니다. 설정은 `deploy/alloy/config.alloy`에 있고, `.env`에 `LOKI_TOKEN`이 있을 때만 `deploy.sh`가 띄웁니다(메모리 128MB 제한).
+
+Alloy는 메트릭도 중계합니다. 로컬 Prometheus의 `remote_write`를 받아 Grafana Cloud로 전달해, Grafana Cloud 접속 정보(로그·메트릭 모두)를 Alloy 한 곳에 모읍니다. 그래서 `prometheus.yml`에는 비밀도 환경별 값도 들어가지 않습니다. 예전에는 서버 `prometheus.yml`에만 `remote_write`를 수동으로 넣어 배포 때마다 지워졌는데, 이제 저장소의 설정으로 관리합니다. Alloy가 떠 있지 않으면 `remote_write`가 실패해 Prometheus에 경고 로그가 남지만, 로컬 메트릭 수집과 대시보드는 영향받지 않습니다.
+
+Nginx 접근 로그는 JSON으로 남깁니다(`deploy/nginx/default.conf`의 `log_format json_combined`). Grafana의 Loki 패널에서 `{job="byarrival", service="nginx"} | json`으로 필드를 풀어 조회합니다. 앱 로그는 `{job="byarrival", service=~"app-.*"}`로 봅니다. Alloy UI는 서버 localhost의 12345 포트에 열려 있어 `ssh -L 12345:127.0.0.1:12345 ...`로 접속해 수집 상태를 확인할 수 있습니다.
+
+**Docker 소켓 마운트(보안):** Alloy는 컨테이너 목록과 로그를 Docker API로 읽으려고 `/var/run/docker.sock`을 **읽기 전용(`:ro`)**으로 마운트합니다. 읽기 전용이어도 Docker API 조회 권한(컨테이너·이미지·네트워크 열람 등)이 생기므로, 소켓에 접근할 수 있는 컨테이너는 호스트 정보를 폭넓게 볼 수 있습니다. 로그 수집기로는 공식 `grafana/alloy` 이미지만 쓰고, 운영 서버가 단일 호스트라는 전제에서 이 권한을 감수합니다. 더 줄이려면 소켓 대신 `/var/lib/docker/containers`를 읽기 전용으로 tail 하는 방식이 있으나, 컨테이너 이름 라벨이 사라져 보류했습니다.
+
+**보관 기간:** Grafana Cloud 무료 티어는 로그를 14일 보관합니다. 이 로그(앱 stdout·Nginx 접근 로그)는 장애 원인 추적용 **운영 로그**로 보며, 14일 보관을 수용합니다. Nginx 접근 로그의 IP·User-Agent도 14일 뒤 Cloud에서 자동 삭제됩니다. `LOG-01`(로그 6개월 보관 후 파기)은 DB에 남기는 **이용 이벤트**(앱 접속·기사 열람·노선 완주, `.claude/spec/features/common.md` 참고)를 가리키며, 이번 인프라 로그와는 별개입니다.
+
+**토큰 발급·교체:** Grafana Cloud의 Access Policy 토큰 하나에 `logs:write`·`logs:read`·`metrics:write` 범위를 주면 로그·메트릭에 모두 쓸 수 있습니다(사용자 ID만 로그·메트릭이 다름: `LOKI_USER`는 Loki 인스턴스 ID, `PROM_REMOTE_WRITE_USER`는 Prometheus 인스턴스 ID). 토큰은 `.env`의 `LOKI_TOKEN`·`PROM_REMOTE_WRITE_TOKEN`에만 두고 저장소에 올리지 않습니다. 교체는 새 토큰을 발급해 `.env`에 넣고 다음 배포로 반영한 뒤, 콘솔에서 옛 토큰을 폐기(revoke)합니다. 데모 때 화면에 노출됐던 토큰은 반드시 폐기합니다.
 
 ### 알림 규칙
 
@@ -261,6 +275,12 @@ GHCR 로그인은 워크플로의 `GITHUB_TOKEN`을 쓰므로 따로 등록하�
 | `ADMIN_ALLOWED_ORIGINS` | 어드민 웹 주소(쉼표로 구분, 예: `https://admin.example.com`). 쿠키를 함께 보내므로 정확한 주소만 넣습니다. 없으면 브라우저의 다른 주소에서 어드민 API를 호출할 수 없습니다 |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | DB 백업을 올릴 전용 S3 버킷과 IAM 키. 하나라도 없으면 서버에만 보관. 리전이 `ap-northeast-2`가 아니면 `BACKUP_S3_REGION`도 넣음 |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana `admin` 비밀번호. 없으면 Grafana를 띄우지 않음. Grafana를 처음 띄울 때만 적용되므로 이후 변경은 Grafana 화면에서 함 |
+| `LOKI_URL` | Grafana Cloud Loki 베이스 URL(경로 없이, 예 `https://logs-prod-0xx.grafana.net`). Alloy가 로그를 보내고 Grafana가 로그를 조회하는 데 씀. `LOKI_TOKEN`이 있어야 Alloy를 띄움 |
+| `LOKI_USER` | Grafana Cloud Loki 인스턴스 ID(숫자) |
+| `LOKI_TOKEN` | Grafana Cloud Access Policy 토큰(`logs:write`+`logs:read`). 없으면 Alloy(로그·메트릭 수집기)를 띄우지 않음. 저장소에 올리지 않음 |
+| `PROM_REMOTE_WRITE_URL` | Grafana Cloud Prometheus remote_write URL(예: `https://prometheus-prod-xx-...grafana.net/api/prom/push`). Alloy가 로컬 Prometheus 메트릭을 전달하는 데 씀 |
+| `PROM_REMOTE_WRITE_USER` | Grafana Cloud Prometheus 인스턴스 ID(숫자) |
+| `PROM_REMOTE_WRITE_TOKEN` | Grafana Cloud Access Policy 토큰(`metrics:write`). `LOKI_TOKEN`과 같은 범위의 토큰 하나로 겸용 가능. 저장소에 올리지 않음 |
 
 ## 서버를 새로 만들 때만
 

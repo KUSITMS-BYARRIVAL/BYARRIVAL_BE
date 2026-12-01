@@ -131,6 +131,40 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  # 앱·Nginx 로그와(수집) Prometheus 메트릭(전달)을 Grafana Cloud로 보내는 수집기.
+  # 서버에는 수집기만 두고 저장소는 Grafana Cloud 무료 티어를 쓴다(자체 Loki 미기동).
+  # Docker 소켓을 읽기전용으로 마운트한다. :ro여도 Docker API 조회 권한이 생기지만(컨테이너·이미지 열람 등),
+  # 로그 수집기로는 공식 grafana/alloy 이미지만 쓰는 단일 서버 전제로 감수한다(README의 보안 메모 참고).
+  # LOKI_TOKEN이 .env에 있을 때만 deploy.sh가 띄운다.
+  alloy:
+    image: grafana/alloy:v1.10.0
+    container_name: byarrival-alloy
+    profiles: ["monitoring"]
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    # DB 비밀번호 등이 든 .env 전체 대신 Grafana Cloud 접속 정보만 넘긴다.
+    environment:
+      LOKI_URL: ${LOKI_URL:-}
+      LOKI_USER: ${LOKI_USER:-}
+      LOKI_TOKEN: ${LOKI_TOKEN:-}
+      PROM_REMOTE_WRITE_URL: ${PROM_REMOTE_WRITE_URL:-}
+      PROM_REMOTE_WRITE_USER: ${PROM_REMOTE_WRITE_USER:-}
+      PROM_REMOTE_WRITE_TOKEN: ${PROM_REMOTE_WRITE_TOKEN:-}
+      TZ: Asia/Seoul
+    # 서버 localhost에만 Alloy UI를 연다(디버깅용). SSH 터널로 http://localhost:12345 접속.
+    ports:
+      - "127.0.0.1:12345:12345"
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
+
   # 서버 localhost에만 연다. 개발자는 SSH 터널로 접속한다(README 참고)
   # 비밀번호 없이 뜨면 기본 계정(admin/admin)이 생기므로, 비밀번호가 없으면 시작하지 않는다.
   # profile을 둬서 이름을 지정해 띄울 때만(deploy.sh) 시작한다.
@@ -153,6 +187,10 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       TZ: Asia/Seoul
+      # Loki 데이터소스 프로비저닝($LOKI_* 보간)에 쓴다. 비어 있으면 로그 조회만 안 된다.
+      LOKI_URL: ${LOKI_URL:-}
+      LOKI_USER: ${LOKI_USER:-}
+      LOKI_TOKEN: ${LOKI_TOKEN:-}
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -236,3 +274,4 @@ volumes:
   alertmanager-data:
   prometheus-data:
   grafana-data:
+  alloy-data:
