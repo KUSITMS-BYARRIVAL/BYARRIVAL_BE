@@ -14,6 +14,8 @@ public interface BatchRunRepository extends JpaRepository<BatchRun, Long> {
 
     Optional<BatchRun> findFirstByStatusOrderByFinishedAtDesc(BatchRunStatus status);
 
+    Optional<BatchRun> findFirstByStatusOrderByStartedAtDesc(BatchRunStatus status);
+
     Optional<BatchRun> findFirstByServiceDateOrderByIdDesc(LocalDate serviceDate);
 
     boolean existsByStatus(BatchRunStatus status);

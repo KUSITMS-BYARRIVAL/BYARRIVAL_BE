@@ -11,6 +11,7 @@ import com.byarrival.domain.batch.entity.BatchRunStatus;
 import com.byarrival.domain.batch.exception.BatchErrorCode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -79,7 +80,7 @@ public class BatchRefreshService {
             throw new BusinessException(BatchErrorCode.BATCH_RUNNING);
         }
         // 다시 날짜를 계산하면 04:00을 넘긴 순간 다른 서비스일을 볼 수 있으므로 방금 시작한 실행으로 응답한다
-        return BatchRefreshResponse.of(batchRunService.get(prepared.batchRunId()), null);
+        return BatchRefreshResponse.of(batchRunService.get(prepared.batchRunId()), null, lastCollectedAt());
     }
 
     /**
@@ -87,20 +88,21 @@ public class BatchRefreshService {
      */
     @Transactional(readOnly = true)
     public BatchRefreshResponse getStatus() {
+        LocalDateTime lastCollectedAt = lastCollectedAt();
         Optional<BatchRun> running = batchRunService.findRunning();
         if (running.isPresent()) {
-            return BatchRefreshResponse.of(running.get(), null);
+            return BatchRefreshResponse.of(running.get(), null, lastCollectedAt);
         }
         LocalDate serviceDate = nextServiceDate();
         Optional<BatchRun> latest = batchRunService.findLatest(serviceDate);
         if (latest.isEmpty()) {
-            return BatchRefreshResponse.none(serviceDate);
+            return BatchRefreshResponse.none(serviceDate, lastCollectedAt);
         }
         BatchRun batchRun = latest.get();
         Long recommendableCount = batchRun.getStatus() == BatchRunStatus.COMPLETED
             ? articleCollectService.checkRecommendableFill(serviceDate).totalCount()
             : null;
-        return BatchRefreshResponse.of(batchRun, recommendableCount);
+        return BatchRefreshResponse.of(batchRun, recommendableCount, lastCollectedAt);
     }
 
     private void process(Long batchRunId, LocalDate serviceDate) {
@@ -111,6 +113,10 @@ public class BatchRefreshService {
             log.error("[BatchRefresh] serviceDate={} 비정상 종료", serviceDate, e);
             batchMonitor.crashed(e);
         }
+    }
+
+    private LocalDateTime lastCollectedAt() {
+        return batchRunService.findLastCollectedAt().orElse(null);
     }
 
     // 정기 배치(23:45)가 만드는 서비스일과 같다

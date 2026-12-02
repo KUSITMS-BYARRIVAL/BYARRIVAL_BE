@@ -14,7 +14,9 @@ public record BatchRefreshResponse(
     @Schema(description = "가장 최근 실행의 시작 시각. NONE이면 null") LocalDateTime startedAt,
     @Schema(description = "가장 최근 실행의 종료 시각. 실행 중이거나 NONE이면 null") LocalDateTime finishedAt,
     @Schema(description = "추천 대상 기사 수. COMPLETED일 때만 값이 있다") Long recommendableCount,
-    @Schema(description = "실패 사유. FAILED일 때만 값이 있다") String failureReason
+    @Schema(description = "실패 사유. FAILED일 때만 값이 있다") String failureReason,
+    @Schema(description = "마지막 수집 시각. 서비스일과 상관없이 가장 최근에 성공한 배치의 시작 시각이며, 성공한 배치가 없으면 null")
+    LocalDateTime lastCollectedAt
 ) {
 
     public enum State {
@@ -24,11 +26,12 @@ public record BatchRefreshResponse(
         FAILED
     }
 
-    public static BatchRefreshResponse none(LocalDate serviceDate) {
-        return new BatchRefreshResponse(serviceDate, State.NONE, null, null, null, null);
+    public static BatchRefreshResponse none(LocalDate serviceDate, LocalDateTime lastCollectedAt) {
+        return new BatchRefreshResponse(serviceDate, State.NONE, null, null, null, null, lastCollectedAt);
     }
 
-    public static BatchRefreshResponse of(BatchRun batchRun, Long recommendableCount) {
+    public static BatchRefreshResponse of(BatchRun batchRun, Long recommendableCount,
+        LocalDateTime lastCollectedAt) {
         State state = switch (batchRun.getStatus()) {
             case RUNNING -> State.RUNNING;
             // 대체된 실행은 최신 실행이 될 수 없지만, 그렇더라도 완료됐던 실행이다
@@ -37,6 +40,6 @@ public record BatchRefreshResponse(
         };
         return new BatchRefreshResponse(batchRun.getServiceDate(), state, batchRun.getStartedAt(),
             batchRun.getFinishedAt(), state == State.COMPLETED ? recommendableCount : null,
-            state == State.FAILED ? batchRun.getErrorMessage() : null);
+            state == State.FAILED ? batchRun.getErrorMessage() : null, lastCollectedAt);
     }
 }

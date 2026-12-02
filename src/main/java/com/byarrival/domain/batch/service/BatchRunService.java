@@ -94,6 +94,15 @@ public class BatchRunService {
             .map(BatchRun::getFinishedAt);
     }
 
+    /**
+     * 가장 최근에 성공한 배치의 시작 시각. 수집은 배치를 시작하자마자 하므로 마지막 수집 시각으로 쓴다.
+     */
+    @Transactional(readOnly = true)
+    public Optional<LocalDateTime> findLastCollectedAt() {
+        return batchRunRepository.findFirstByStatusOrderByStartedAtDesc(BatchRunStatus.COMPLETED)
+            .map(BatchRun::getStartedAt);
+    }
+
     private BatchRun getBatchRun(Long batchRunId) {
         return batchRunRepository.findById(batchRunId)
             .orElseThrow(() -> new BusinessException(BatchErrorCode.BATCH_RUN_NOT_FOUND));
