@@ -19,6 +19,7 @@ import com.byarrival.domain.user.entity.UserRegionHistory;
 import com.byarrival.domain.user.entity.UserStatus;
 import com.byarrival.domain.user.repository.UserInterestCategoryRepository;
 import com.byarrival.domain.user.repository.UserJobGroupRepository;
+import com.byarrival.domain.user.repository.UserJobGroupRepository.FirstJobGroup;
 import com.byarrival.domain.user.repository.UserRegionHistoryRepository;
 import com.byarrival.domain.user.repository.UserRepository;
 import java.time.Clock;
@@ -26,7 +27,9 @@ import java.time.LocalDateTime;
 import java.time.Period;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -152,6 +155,21 @@ public class UserService {
     @Transactional
     public User signUp(SocialProvider provider, String providerUserId) {
         return userRepository.saveAndFlush(User.signUp(provider, providerUserId));
+    }
+
+    /**
+     * 회원별로 처음 고른 직군. 직군을 고르지 않은 회원은 결과에 없다.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, JobGroup> findFirstJobGroups(Collection<Long> userIds) {
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, JobGroup> jobGroups = new HashMap<>();
+        for (FirstJobGroup row : userJobGroupRepository.findFirstJobGroups(userIds)) {
+            jobGroups.put(row.getUserId(), row.getJobGroup());
+        }
+        return jobGroups;
     }
 
     @Transactional(readOnly = true)
