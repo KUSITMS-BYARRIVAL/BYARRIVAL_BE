@@ -272,7 +272,8 @@ GHCR 로그인은 워크플로의 `GITHUB_TOKEN`을 쓰므로 따로 등록하�
 | `DISCORD_BATCH_WEBHOOK_URL` | 배치·운영 채널 디스코드 웹훅 URL. Prometheus 알림과 백업 실패도 이 채널로 감. 비우면 알림 끔 |
 | `ANTHROPIC_API_KEY` | AI 요약에 쓰는 Claude API 키(운영 전용 키, `sk-ant-`로 시작). 없으면 앱은 뜨지만 요약이 모두 실패함. 키의 만료일을 팀 캘린더에 적어 둠 |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | 프로필 이미지를 S3 `byarrival-media` 버킷에 올리고 지우는 IAM 사용자의 액세스 키. 권한은 이 버킷의 `PutObject`·`GetObject`·`DeleteObject`만 줍니다. 없으면 프로필 이미지 업로드가 503으로 끝납니다. 운영 파일은 버킷의 `prod/` 폴더에 저장되고 CloudFront 주소로 읽습니다 |
-| `ADMIN_ALLOWED_ORIGINS` | 어드민 웹 주소(쉼표로 구분, 예: `https://admin.example.com`). 쿠키를 함께 보내므로 정확한 주소만 넣습니다. 없으면 브라우저의 다른 주소에서 어드민 API를 호출할 수 없습니다 |
+| `ADMIN_ALLOWED_ORIGINS` | 어드민 웹 주소(쉼표로 구분, 예: `http://localhost:3000,https://admin.example.com`). 쿠키를 함께 보내므로 정확한 주소만 넣습니다. 목록에 없는 주소에서 오는 어드민 요청은 preflight와 변경 요청 모두 403으로 막힙니다. 개발 기간에는 프론트 로컬 주소(`http://localhost:3000`)도 넣습니다. 줄을 아예 빼면 `http://localhost:3000`, `http://localhost:5173`만 허용합니다 |
+| `ADMIN_COOKIE_SAME_SITE` | 어드민 로그인 쿠키의 SameSite(`Strict`·`Lax`·`None`). 보통 넣지 않습니다. 비워 두면 HTTPS에서는 `None`으로 발급해 다른 주소의 어드민 웹이 쿠키를 보낼 수 있습니다. 다른 사이트의 변경 요청은 `ADMIN_ALLOWED_ORIGINS` 검사로 막습니다 |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | DB 백업을 올릴 전용 S3 버킷과 IAM 키. 하나라도 없으면 서버에만 보관. 리전이 `ap-northeast-2`가 아니면 `BACKUP_S3_REGION`도 넣음 |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana `admin` 비밀번호. 없으면 Grafana를 띄우지 않음. Grafana를 처음 띄울 때만 적용되므로 이후 변경은 Grafana 화면에서 함 |
 | `LOKI_URL` | Grafana Cloud Loki 베이스 URL(경로 없이, 예 `https://logs-prod-0xx.grafana.net`). Alloy가 로그를 보내고 Grafana가 로그를 조회하는 데 씀. `LOKI_TOKEN`이 있어야 Alloy를 띄움 |
