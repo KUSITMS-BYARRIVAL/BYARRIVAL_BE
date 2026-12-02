@@ -10,6 +10,7 @@ import com.byarrival.domain.admin.repository.AdminArticleRepository.HistoryRow;
 import com.byarrival.domain.article.entity.ArticleDifficulty;
 import com.byarrival.domain.article.entity.ArticleProcessStatus;
 import com.byarrival.domain.quiz.entity.QuizChoice;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -27,10 +28,12 @@ public final class AdminArticleResponses {
      * @param page          현재 페이지(1부터)
      * @param totalElements 선택한 탭의 전체 건수
      */
+    @Schema(name = "AdminArticlePage")
     public record Page(TabCounts counts, List<Item> articles, int page, int size, long totalElements, int totalPages,
                        boolean hasNext) {
     }
 
+    @Schema(name = "AdminArticleTabCounts")
     public record TabCounts(long all, long exposed, long hidden, long error) {
     }
 
@@ -40,6 +43,7 @@ public final class AdminArticleResponses {
      * @param viewCount 이 기사를 담은 사용자 수
      * @param readCount 이 기사를 [기사 보러가기]로 연 사용자 수(원문 조회 수)
      */
+    @Schema(name = "AdminArticleItem")
     public record Item(Long articleId, String title, String pressName, Long categoryId, String categoryName,
                        ArticleDifficulty difficulty, LocalDateTime collectedAt, Steps steps,
                        ArticleProcessStatus processStatus, AdminArticleState state, long viewCount, long readCount) {
@@ -51,6 +55,7 @@ public final class AdminArticleResponses {
         }
     }
 
+    @Schema(name = "AdminArticleSteps")
     public record Steps(AdminStepStatus collect, AdminStepStatus summary, AdminStepStatus quiz) {
 
         public static Steps from(ArticleRow row) {
@@ -83,9 +88,11 @@ public final class AdminArticleResponses {
         }
     }
 
+    @Schema(name = "AdminArticleFilters")
     public record Filters(List<String> pressNames, List<Category> categories) {
     }
 
+    @Schema(name = "AdminArticleCategory")
     public record Category(Long categoryId, String name) {
     }
 
@@ -97,6 +104,7 @@ public final class AdminArticleResponses {
      * @param readCount      이 기사를 [기사 보러가기]로 연 사용자 수(원문 조회 수)
      * @param quiz           활성 퀴즈. 없으면 null
      */
+    @Schema(name = "AdminArticleDetail")
     public record Detail(Long articleId, AdminArticleState state, String title, String pressName, Long categoryId,
                          String categoryName, ArticleDifficulty difficulty, String originalUrl, String sourceUrl,
                          LocalDateTime publishedAt, LocalDateTime collectedAt, LocalDate serviceDate,
@@ -104,9 +112,11 @@ public final class AdminArticleResponses {
                          long viewCount, long readCount, Steps steps, Quiz quiz, List<History> histories) {
     }
 
+    @Schema(name = "AdminArticleQuiz")
     public record Quiz(String question, List<QuizChoice> choices, int answerSeq, String explanation) {
     }
 
+    @Schema(name = "AdminArticleHistory")
     public record History(ArticleVisibilityAction action, ArticleHideReason reason, String memo, String adminEmail,
                           LocalDateTime createdAt) {
 
@@ -115,6 +125,7 @@ public final class AdminArticleResponses {
         }
     }
 
+    @Schema(name = "AdminArticleVisibilityResult")
     public record VisibilityResult(Long articleId, AdminArticleState state) {
     }
 
@@ -126,6 +137,7 @@ public final class AdminArticleResponses {
      * @param failureReason 실패한 단계가 있으면 안내 문구. 모두 성공했으면 null
      * @param article       재생성 뒤 기사 상세
      */
+    @Schema(name = "AdminArticleRegenerateResult")
     public record RegenerateResult(Long articleId, RegenerateStep summary, RegenerateStep quiz, String failureReason,
                                    Detail article) {
     }
@@ -134,6 +146,7 @@ public final class AdminArticleResponses {
      * @param changedIds 실제로 바뀐 기사
      * @param skippedIds 없는 기사이거나 이미 그 상태라 제외한 기사
      */
+    @Schema(name = "AdminArticleBulkResult")
     public record BulkResult(List<Long> changedIds, List<Long> skippedIds) {
     }
 }

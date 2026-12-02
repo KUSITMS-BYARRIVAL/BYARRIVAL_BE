@@ -77,7 +77,8 @@ class AdminAuthFlowIntegrationTest {
             .andReturn();
 
         String setCookie = result.getResponse().getHeader(HttpHeaders.SET_COOKIE);
-        assertThat(setCookie).contains(AdminCookieFactory.COOKIE_NAME + "=", "HttpOnly", "Secure", "SameSite=Lax",
+        // 어드민 웹이 다른 주소라 HTTPS에서는 SameSite=None으로 발급해야 쿠키가 함께 간다
+        assertThat(setCookie).contains(AdminCookieFactory.COOKIE_NAME + "=", "HttpOnly", "Secure", "SameSite=None",
             "Path=/api/admin", "Max-Age=86400");
     }
 
@@ -190,6 +191,19 @@ class AdminAuthFlowIntegrationTest {
         mockMvc.perform(post(LOGOUT).cookie(cookie).header(HttpHeaders.ORIGIN, "https://evil.example.com"))
             .andExpect(status().isForbidden());
         mockMvc.perform(get(ME).cookie(cookie)).andExpect(status().isOk());
+    }
+
+    @Test
+    void 다른_사이트의_폼_전송이나_Origin이_null인_변경_요청은_쿠키가_있어도_인증_전에_막는다() throws Exception {
+        Cookie cookie = loginCookie(email);
+
+        // SameSite=None이라 쿠키는 실려 오지만, 허용하지 않은 Origin이면 본문 없는 변경 API도 통과하지 못한다
+        for (String origin : new String[]{"https://evil.example.com", "null"}) {
+            mockMvc.perform(post("/api/admin/articles/1/restore").cookie(cookie)
+                    .header(HttpHeaders.ORIGIN, origin)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED))
+                .andExpect(status().isForbidden());
+        }
     }
 
     private Cookie loginCookie(String loginEmail) throws Exception {
