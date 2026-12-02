@@ -248,7 +248,7 @@ GHCR 로그인은 워크플로의 `GITHUB_TOKEN`을 쓰므로 따로 등록하�
 
 ### `.env` 키 목록
 
-값을 추가하거나 바꿀 때 참고합니다. 앱이 읽는 값(`DB_*`, `REDIS_*`, `KAKAO_*`, `APPLE_*`, `JWT_SECRET`, `JAVA_OPTS`, `DISCORD_*`, `FCM_*`, `ANTHROPIC_API_KEY`, `S3_*`, `ADMIN_*`)은 수정 후 다음 배포부터 적용됩니다. `POSTGRES_*`는 아래 "DB·Redis 설정 변경"을 따릅니다.
+값을 추가하거나 바꿀 때 참고합니다. 앱이 읽는 값(`DB_*`, `REDIS_*`, `KAKAO_*`, `APPLE_*`, `JWT_SECRET`, `JAVA_OPTS`, `DISCORD_*`, `FCM_*`, `ANTHROPIC_API_KEY`, `S3_*`, `ADMIN_*`, `POSTHOG_*`)은 수정 후 다음 배포부터 적용됩니다. `POSTGRES_*`는 아래 "DB·Redis 설정 변경"을 따릅니다.
 
 | 키 | 값 |
 |---|---|
@@ -274,6 +274,7 @@ GHCR 로그인은 워크플로의 `GITHUB_TOKEN`을 쓰므로 따로 등록하�
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | 프로필 이미지를 S3 `byarrival-media` 버킷에 올리고 지우는 IAM 사용자의 액세스 키. 권한은 이 버킷의 `PutObject`·`GetObject`·`DeleteObject`만 줍니다. 없으면 프로필 이미지 업로드가 503으로 끝납니다. 운영 파일은 버킷의 `prod/` 폴더에 저장되고 CloudFront 주소로 읽습니다 |
 | `ADMIN_ALLOWED_ORIGINS` | 어드민 웹 주소(쉼표로 구분, 예: `http://localhost:3000,https://admin.example.com`). 쿠키를 함께 보내므로 정확한 주소만 넣습니다. 목록에 없는 주소에서 오는 어드민 요청은 preflight와 변경 요청 모두 403으로 막힙니다. 개발 기간에는 프론트 로컬 주소(`http://localhost:3000`)도 넣습니다. 줄을 아예 빼면 `http://localhost:3000`, `http://localhost:5173`만 허용합니다 |
 | `ADMIN_COOKIE_SAME_SITE` | 어드민 로그인 쿠키의 SameSite(`Strict`·`Lax`·`None`). 보통 넣지 않습니다. 비워 두면 HTTPS에서는 `None`으로 발급해 다른 주소의 어드민 웹이 쿠키를 보낼 수 있습니다. 다른 사이트의 변경 요청은 `ADMIN_ALLOWED_ORIGINS` 검사로 막습니다 |
+| `POSTHOG_PERSONAL_API_KEY` | 어드민 지표(ADM-S08)를 PostHog에서 조회하는 Personal API Key(`phx_`로 시작). PostHog 설정 → Personal API keys에서 프로젝트 하나와 `Query: Read` 권한만 주고 만듭니다. 없으면 지표 API가 503으로 응답합니다. 만든 사람 계정에 묶이므로 그 사람이 조직에서 빠지면 새로 발급합니다 |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | DB 백업을 올릴 전용 S3 버킷과 IAM 키. 하나라도 없으면 서버에만 보관. 리전이 `ap-northeast-2`가 아니면 `BACKUP_S3_REGION`도 넣음 |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana `admin` 비밀번호. 없으면 Grafana를 띄우지 않음. Grafana를 처음 띄울 때만 적용되므로 이후 변경은 Grafana 화면에서 함 |
 | `LOKI_URL` | Grafana Cloud Loki 베이스 URL(경로 없이, 예 `https://logs-prod-0xx.grafana.net`). Alloy가 로그를 보내고 Grafana가 로그를 조회하는 데 씀. `LOKI_TOKEN`이 있어야 Alloy를 띄움 |
