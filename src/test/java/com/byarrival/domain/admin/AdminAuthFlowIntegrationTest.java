@@ -15,7 +15,14 @@ import com.byarrival.domain.user.entity.User;
 import com.byarrival.domain.user.repository.UserRepository;
 import com.byarrival.support.TestcontainersConfig;
 import jakarta.servlet.http.Cookie;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,7 +105,8 @@ class AdminAuthFlowIntegrationTest {
             .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_FAILED"));
         login("nobody-" + UUID.randomUUID() + "@example.com", PASSWORD)
             .andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_FAILED"));
+            .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_FAILED"))
+            .andExpect(jsonPath("$.data").doesNotExist());
     }
 
     @Test
@@ -109,14 +117,80 @@ class AdminAuthFlowIntegrationTest {
     }
 
     @Test
-    void 여러_번_실패해도_잠기지_않고_맞는_비밀번호로_로그인할_수_있다() throws Exception {
-        for (int i = 0; i < 6; i++) {
+    void 틀릴_때마다_실패_횟수와_남은_시도_횟수를_알려_준다() throws Exception {
+        for (int failed = 1; failed <= 4; failed++) {
             login(email, "wrong-password")
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_FAILED"));
+                .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_FAILED"))
+                .andExpect(jsonPath("$.data.failedCount").value(failed))
+                .andExpect(jsonPath("$.data.maxFailures").value(5))
+                .andExpect(jsonPath("$.data.remainingAttempts").value(5 - failed));
+        }
+    }
+
+    @Test
+    void 다섯_번_틀리면_10분_동안_잠기고_맞는_비밀번호도_막는다() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            login(email, "wrong-password").andExpect(status().isUnauthorized());
         }
 
+        login(email, "wrong-password")
+            .andExpect(status().isLocked())
+            .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_LOCKED"))
+            .andExpect(jsonPath("$.data.lockedUntil").exists())
+            .andExpect(jsonPath("$.data.remainingSeconds").value(600));
+        login(email, PASSWORD)
+            .andExpect(status().isLocked())
+            .andExpect(jsonPath("$.code").value("ADMIN_LOGIN_LOCKED"));
+    }
+
+    @Test
+    void 잠금이_풀리면_다시_로그인할_수_있고_실패_횟수는_처음부터_센다() throws Exception {
+        jdbcTemplate.update("UPDATE admin_account SET failed_login_count = 5, "
+            + "locked_until = (now() AT TIME ZONE 'Asia/Seoul') - INTERVAL '1 minute' WHERE email = ?", email);
+
+        login(email, "wrong-password")
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.data.failedCount").value(1));
         login(email, PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    void 로그인에_성공하면_실패_횟수가_초기화된다() throws Exception {
+        login(email, "wrong-password").andExpect(status().isUnauthorized());
+        login(email, "wrong-password").andExpect(status().isUnauthorized());
+
+        login(email, PASSWORD).andExpect(status().isOk());
+
+        login(email, "wrong-password")
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.data.failedCount").value(1))
+            .andExpect(jsonPath("$.data.remainingAttempts").value(4));
+    }
+
+    @Test
+    void 동시에_틀려도_실패_횟수를_빠짐없이_세고_다섯_번째에서_잠근다() throws Exception {
+        int requests = 8;
+        ExecutorService executor = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Integer>> results = new ArrayList<>();
+        for (int i = 0; i < requests; i++) {
+            results.add(executor.submit(() -> {
+                start.await();
+                return login(email, "wrong-password").andReturn().getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> result : results) {
+            statuses.add(result.get(60, TimeUnit.SECONDS));
+        }
+        executor.shutdown();
+
+        assertThat(statuses).filteredOn(status -> status == 401).hasSize(4);
+        assertThat(statuses).filteredOn(status -> status == 423).hasSize(4);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT failed_login_count FROM admin_account WHERE email = ?", Integer.class, email)).isEqualTo(5);
     }
 
     @Test

@@ -42,4 +42,14 @@ class AdminApiDocsSchemaTest {
             .andExpect(jsonPath(SCHEMAS + "Page").doesNotExist())
             .andExpect(jsonPath(SCHEMAS + "Item").doesNotExist());
     }
+
+    @Test
+    void 어드민_로그인은_실패와_잠금_응답을_스웨거에_보여_준다() throws Exception {
+        String login = "$.paths['/api/admin/auth/login'].post.responses";
+        mockMvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath(login + "['200']").exists())
+            .andExpect(jsonPath(login + "['401'].content['application/json'].examples").exists())
+            .andExpect(jsonPath(login + "['423'].content['application/json'].examples").exists());
+    }
 }
