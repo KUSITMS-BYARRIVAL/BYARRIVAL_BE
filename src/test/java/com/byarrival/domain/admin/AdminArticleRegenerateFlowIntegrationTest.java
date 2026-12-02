@@ -100,7 +100,9 @@ class AdminArticleRegenerateFlowIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         String email = "ops-" + UUID.randomUUID() + "@example.com";
-        jdbcTemplate.update("INSERT INTO admin_account (email, password_hash) VALUES (?, ?)", email, PASSWORD_HASH);
+        jdbcTemplate.update(
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '운영자')",
+            email, PASSWORD_HASH);
         cookie = login(email);
         feedId = jdbcTemplate.queryForObject("INSERT INTO rss_feed (press_name, feed_url) VALUES (?, ?) RETURNING id",
             Long.class, "테스트일보", "https://example.com/" + UUID.randomUUID());

@@ -65,8 +65,8 @@ class AdminMemberFlowIntegrationTest {
     void setUp() throws Exception {
         String email = "ops-" + UUID.randomUUID() + "@example.com";
         adminId = jdbcTemplate.queryForObject(
-            "INSERT INTO admin_account (email, password_hash) VALUES (?, ?) RETURNING id", Long.class, email,
-            PASSWORD_HASH);
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '운영자') RETURNING id",
+            Long.class, email, PASSWORD_HASH);
         cookie = login(email);
         prefix = "m" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
     }
@@ -202,7 +202,8 @@ class AdminMemberFlowIntegrationTest {
         String email = "editor-" + UUID.randomUUID() + "@example.com";
 
         assertThatThrownBy(() -> jdbcTemplate.update(
-            "INSERT INTO admin_account (email, password_hash, role) VALUES (?, ?, 'EDITOR')", email, PASSWORD_HASH))
+            "INSERT INTO admin_account (email, password_hash, name, role) VALUES (?, ?, '운영자', 'EDITOR')",
+            email, PASSWORD_HASH))
             .isInstanceOf(DataIntegrityViolationException.class);
     }
 

@@ -87,8 +87,9 @@ class AdminEditorPickFlowIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         adminEmail = "ops-" + UUID.randomUUID() + "@example.com";
-        jdbcTemplate.update("INSERT INTO admin_account (email, password_hash) VALUES (?, ?)", adminEmail,
-            PASSWORD_HASH);
+        jdbcTemplate.update(
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '운영자')",
+            adminEmail, PASSWORD_HASH);
         cookie = login(adminEmail);
         feedId = jdbcTemplate.queryForObject("INSERT INTO rss_feed (press_name, feed_url) VALUES (?, ?) RETURNING id",
             Long.class, "언론", "https://example.com/" + UUID.randomUUID());

@@ -62,8 +62,9 @@ class MemberRestrictionFlowIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         adminEmail = "ops-" + UUID.randomUUID() + "@example.com";
-        jdbcTemplate.update("INSERT INTO admin_account (email, password_hash) VALUES (?, ?)", adminEmail,
-            PASSWORD_HASH);
+        jdbcTemplate.update(
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '운영자')",
+            adminEmail, PASSWORD_HASH);
         cookie = login(adminEmail);
         prefix = "r" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         memberId = member("target");
