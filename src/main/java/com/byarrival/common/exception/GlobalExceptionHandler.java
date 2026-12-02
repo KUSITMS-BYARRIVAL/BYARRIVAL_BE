@@ -30,7 +30,7 @@ public class GlobalExceptionHandler {
     private final ServerErrorNotifier serverErrorNotifier;
 
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusinessException(
+    public ResponseEntity<ApiResponse<Object>> handleBusinessException(
         BusinessException e, HttpServletRequest request) {
         ErrorCode errorCode = e.getErrorCode();
         if (errorCode.getStatus().is5xxServerError()) {
@@ -41,7 +41,7 @@ public class GlobalExceptionHandler {
             log.warn("[BusinessException] {} {} - {}", request.getMethod(), request.getRequestURI(), e.getMessage());
         }
         return ResponseEntity.status(errorCode.getStatus())
-            .body(ApiResponse.fail(errorCode, e.getMessage()));
+            .body(ApiResponse.failWithData(errorCode, e.getMessage(), e.getData()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

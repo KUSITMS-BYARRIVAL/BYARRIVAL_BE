@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 public enum AdminErrorCode implements ErrorCode {
 
     ADMIN_LOGIN_FAILED(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 맞지 않습니다."),
+    ADMIN_LOGIN_LOCKED(HttpStatus.LOCKED, "로그인을 여러 번 실패해 잠시 로그인할 수 없습니다. 잠금이 풀린 뒤 다시 시도해 주세요."),
     ADMIN_ARTICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "기사를 찾을 수 없습니다."),
     ADMIN_ARTICLE_UNAVAILABLE(HttpStatus.CONFLICT, "원문이 삭제된 기사는 숨기거나 복구할 수 없습니다."),
     ADMIN_ARTICLE_NOT_REGENERATABLE(HttpStatus.CONFLICT, "숨긴 기사나 오류 기사만 재생성할 수 있습니다."),
