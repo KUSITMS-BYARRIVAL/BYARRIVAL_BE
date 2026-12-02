@@ -253,3 +253,15 @@ onboarding:
   commute-minutes-min: 5
   commute-minutes-max: 90
   commute-minutes-step: 5
+
+# 어드민 지표(ADM-S08). 앱이 PostHog로 보낸 이벤트를 서버가 조회해 1시간 동안 메모리에 캐시한다
+metric:
+  posthog:
+    host: ${POSTHOG_HOST:https://us.posthog.com}
+    project-id: ${POSTHOG_PROJECT_ID:766545}
+    # Query Read 권한만 준 Personal API Key. 비어 있으면 지표 API가 503으로 응답한다(로컬·테스트)
+    personal-api-key: ${POSTHOG_PERSONAL_API_KEY:}
+    connect-timeout: 3s
+    # PostHog는 동시 조회가 몰리면 최대 30초까지 대기열에 둔다
+    read-timeout: 40s
+  cache-ttl: 1h
