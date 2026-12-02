@@ -2,6 +2,7 @@ package com.byarrival.domain.admin.security;
 
 import com.byarrival.common.security.SecurityErrorHandler;
 import com.byarrival.domain.admin.config.AdminAuthProperties;
+import com.byarrival.domain.admin.config.AdminLoginLockProperties;
 import com.byarrival.domain.admin.service.AdminAuthService;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -26,7 +27,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * 그래서 어드민 웹이 다른 주소에서 쿠키를 보내도록 SameSite=None으로 발급해도 다른 사이트의 변경 요청은 통과하지 못한다.
  */
 @Configuration
-@EnableConfigurationProperties(AdminAuthProperties.class)
+@EnableConfigurationProperties({AdminAuthProperties.class, AdminLoginLockProperties.class})
 public class AdminSecurityConfig {
 
     static final String LOGIN_PATH = "/api/admin/auth/login";

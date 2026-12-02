@@ -1,12 +1,17 @@
 package com.byarrival.domain.admin.service;
 
 import com.byarrival.common.exception.BusinessException;
+import com.byarrival.domain.admin.config.AdminLoginLockProperties;
+import com.byarrival.domain.admin.dto.response.AdminLoginFailureResponses.Failure;
+import com.byarrival.domain.admin.dto.response.AdminLoginFailureResponses.Locked;
 import com.byarrival.domain.admin.entity.AdminAccount;
 import com.byarrival.domain.admin.exception.AdminErrorCode;
 import com.byarrival.domain.admin.repository.AdminAccountRepository;
 import com.byarrival.domain.admin.security.AdminPrincipal;
 import com.byarrival.domain.admin.security.AdminTokenProvider;
+import com.byarrival.domain.admin.service.AdminLoginAttemptService.AttemptState;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Optional;
@@ -17,7 +22,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 
 /**
- * 어드민 로그인(ADM-01). 비밀번호 해시 비교는 느리므로 트랜잭션 없이 한다. 로그인 실패 횟수는 제한하지 않는다.
+ * 어드민 로그인(ADM-01). 비밀번호 해시 비교는 느리므로 트랜잭션 없이 한다.
+ * 비밀번호를 연속으로 정해진 횟수만큼 틀리면 일정 시간 잠그고, 잠긴 동안에는 맞는 비밀번호도 막는다.
  */
 @Service
 public class AdminAuthService {
@@ -26,14 +32,19 @@ public class AdminAuthService {
 
     private final AdminAccountRepository repository;
     private final AdminTokenProvider tokenProvider;
+    private final AdminLoginAttemptService attemptService;
+    private final AdminLoginLockProperties lockProperties;
     private final Clock clock;
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(BCRYPT_STRENGTH);
     // 없는 이메일도 비슷한 시간이 걸리게 해, 응답 시간으로 계정 존재를 알 수 없게 한다
     private final String dummyHash = passwordEncoder.encode("byarrival-admin-dummy-password");
 
-    public AdminAuthService(AdminAccountRepository repository, AdminTokenProvider tokenProvider, Clock clock) {
+    public AdminAuthService(AdminAccountRepository repository, AdminTokenProvider tokenProvider,
+        AdminLoginAttemptService attemptService, AdminLoginLockProperties lockProperties, Clock clock) {
         this.repository = repository;
         this.tokenProvider = tokenProvider;
+        this.attemptService = attemptService;
+        this.lockProperties = lockProperties;
         this.clock = clock;
     }
 
@@ -44,10 +55,28 @@ public class AdminAuthService {
             throw new BusinessException(AdminErrorCode.ADMIN_LOGIN_FAILED);
         }
         AdminAccount account = found.get();
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (account.isLockedAt(now)) {
+            throw locked(account.getLockedUntil(), now);
+        }
         if (!passwordEncoder.matches(password, account.getPasswordHash())) {
-            throw new BusinessException(AdminErrorCode.ADMIN_LOGIN_FAILED);
+            AttemptState state = attemptService.recordFailure(account.getId(), now);
+            if (state.isLockedAt(now)) {
+                throw locked(state.lockedUntil(), now);
+            }
+            int maxFailures = lockProperties.maxFailures();
+            throw new BusinessException(AdminErrorCode.ADMIN_LOGIN_FAILED,
+                new Failure(state.failedCount(), maxFailures, maxFailures - state.failedCount()));
+        }
+        if (account.getFailedLoginCount() > 0 || account.getLockedUntil() != null) {
+            attemptService.recordSuccess(account.getId());
         }
         return new LoginResult(AdminPrincipal.from(account), tokenProvider.create(account));
+    }
+
+    private static BusinessException locked(LocalDateTime lockedUntil, LocalDateTime now) {
+        long remainingSeconds = Math.max(1, Duration.between(now, lockedUntil).toSeconds());
+        return new BusinessException(AdminErrorCode.ADMIN_LOGIN_LOCKED, new Locked(lockedUntil, remainingSeconds));
     }
 
     /**

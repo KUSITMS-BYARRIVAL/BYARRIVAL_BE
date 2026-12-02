@@ -212,6 +212,10 @@ admin:
     cookie-same-site: ${ADMIN_COOKIE_SAME_SITE:}
     # 어드민 웹 주소(쉼표로 구분). 쿠키를 함께 보내므로 정확한 주소만 허용한다
     allowed-origins: ${ADMIN_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+  # ADM-01: 비밀번호를 연속 5회 틀리면 10분 동안 로그인을 막는다
+  login-lock:
+    max-failures: 5
+    lock-duration: 10m
 
 notification:
   push:
