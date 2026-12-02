@@ -58,17 +58,11 @@ public class BatchRefreshService {
      */
     public BatchRefreshResponse refresh(Long adminId) {
         LocalDate serviceDate = nextServiceDate();
-        Prepared prepared;
-        try {
-            prepared = transactionTemplate.execute(status -> {
-                Long batchRunId = batchRunService.startReplacing(serviceDate);
-                return new Prepared(batchRunId, articleSaveService.deleteByServiceDate(serviceDate));
-            });
-        } catch (DataIntegrityViolationException e) {
-            // 정기 배치나 다른 새로고침이 같은 순간에 시작해 실행 중 배치 제약에 걸린 경우
-            log.info("[BatchRefresh] serviceDate={} 다른 실행이 먼저 시작해 거절", serviceDate);
-            throw new BusinessException(BatchErrorCode.BATCH_RUNNING);
-        }
+        Prepared prepared = transactionTemplate.execute(status -> {
+            Long batchRunId = startReplacing(serviceDate);
+            // 기사 삭제의 무결성 오류(노선 카드가 참조하는 경우 등)는 실행 중 충돌이 아니므로 그대로 전파한다
+            return new Prepared(batchRunId, articleSaveService.deleteByServiceDate(serviceDate));
+        });
         log.info("[BatchRefresh] serviceDate={} adminId={} 기사 {}건 삭제 후 배치 다시 실행",
             serviceDate, adminId, prepared.deletedArticles());
         batchMonitor.refreshStarted(serviceDate, adminId, prepared.deletedArticles());
@@ -80,7 +74,7 @@ public class BatchRefreshService {
             throw new BusinessException(BatchErrorCode.BATCH_RUNNING);
         }
         // 다시 날짜를 계산하면 04:00을 넘긴 순간 다른 서비스일을 볼 수 있으므로 방금 시작한 실행으로 응답한다
-        return BatchRefreshResponse.of(batchRunService.get(prepared.batchRunId()), null, lastCollectedAt());
+        return toResponse(batchRunService.get(prepared.batchRunId()), lastCollectedAt());
     }
 
     /**
@@ -91,16 +85,28 @@ public class BatchRefreshService {
         LocalDateTime lastCollectedAt = lastCollectedAt();
         Optional<BatchRun> running = batchRunService.findRunning();
         if (running.isPresent()) {
-            return BatchRefreshResponse.of(running.get(), null, lastCollectedAt);
+            return toResponse(running.get(), lastCollectedAt);
         }
         LocalDate serviceDate = nextServiceDate();
-        Optional<BatchRun> latest = batchRunService.findLatest(serviceDate);
-        if (latest.isEmpty()) {
-            return BatchRefreshResponse.none(serviceDate, lastCollectedAt);
+        return batchRunService.findLatest(serviceDate)
+            .map(batchRun -> toResponse(batchRun, lastCollectedAt))
+            .orElseGet(() -> BatchRefreshResponse.none(serviceDate, lastCollectedAt));
+    }
+
+    private Long startReplacing(LocalDate serviceDate) {
+        try {
+            return batchRunService.startReplacing(serviceDate);
+        } catch (DataIntegrityViolationException e) {
+            // 정기 배치나 다른 새로고침이 같은 순간에 시작해 실행 중 배치 제약에 걸린 경우
+            log.info("[BatchRefresh] serviceDate={} 다른 실행이 먼저 시작해 거절", serviceDate);
+            throw new BusinessException(BatchErrorCode.BATCH_RUNNING);
         }
-        BatchRun batchRun = latest.get();
+    }
+
+    // 완료된 실행이면 그 실행의 서비스일로 추천 대상 기사 수를 센다. 새로고침 직후 응답도 같은 규칙을 따른다
+    private BatchRefreshResponse toResponse(BatchRun batchRun, LocalDateTime lastCollectedAt) {
         Long recommendableCount = batchRun.getStatus() == BatchRunStatus.COMPLETED
-            ? articleCollectService.checkRecommendableFill(serviceDate).totalCount()
+            ? articleCollectService.checkRecommendableFill(batchRun.getServiceDate()).totalCount()
             : null;
         return BatchRefreshResponse.of(batchRun, recommendableCount, lastCollectedAt);
     }
