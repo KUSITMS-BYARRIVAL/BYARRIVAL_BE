@@ -4,12 +4,14 @@ import com.byarrival.domain.ai.service.ClaudeClient.ClaudeRequest;
 import com.byarrival.domain.ai.service.ClaudeClient.ClaudeResult;
 import com.byarrival.domain.ai.service.ClaudeClient;
 import com.byarrival.domain.article.config.ArticleSummaryProperties;
+import com.byarrival.domain.article.dto.ArticleSummaryAiOutput;
 import com.byarrival.domain.article.dto.ArticleSummaryOutput;
 import com.byarrival.domain.article.entity.ArticleDifficulty;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -20,22 +22,35 @@ import org.springframework.stereotype.Component;
 public class ArticleSummaryGenerator {
 
     static final String SYSTEM_PROMPT_PATH = "prompts/article-summary-system.txt";
+    // 제목을 AI에게 받던 때의 프롬프트. 로컬 실험에서 수정 전과 비교할 때만 쓴다
+    static final String BEFORE_PROMPT_PATH = "prompts/experiment/article-summary-system-before.txt";
 
     private final ClaudeClient claudeClient;
     private final ArticleSummaryProperties properties;
     private final String systemPrompt;
+    // true면 제목을 AI에게 받지 않고 서버가 채운다. false는 로컬 실험에서 수정 전과 비교할 때만 쓴다
+    private final boolean serverTitle;
 
+    @Autowired
     public ArticleSummaryGenerator(ClaudeClient claudeClient, ArticleSummaryProperties properties) {
+        this(claudeClient, properties, true);
+    }
+
+    /**
+     * 로컬 실험에서 수정 전 방식(AI가 제목까지 옮기는 방식)과 비교할 때 serverTitle=false로 만든다.
+     */
+    ArticleSummaryGenerator(ClaudeClient claudeClient, ArticleSummaryProperties properties, boolean serverTitle) {
         this.claudeClient = claudeClient;
         this.properties = properties;
-        this.systemPrompt = loadSystemPrompt();
+        this.serverTitle = serverTitle;
+        this.systemPrompt = loadSystemPrompt(serverTitle ? SYSTEM_PROMPT_PATH : BEFORE_PROMPT_PATH);
     }
 
     public ClaudeResult<ArticleSummaryOutput> generate(String title, String content, ArticleDifficulty difficulty) {
         ClaudeRequest request = new ClaudeRequest(properties.model(), properties.maxTokens(),
             properties.outputEffort(), systemPrompt, userMessage(title, content, difficulty),
             properties.claudeThinking());
-        return claudeClient.generate(request, ArticleSummaryOutput.class);
+        return call(request, title);
     }
 
     /**
@@ -46,7 +61,7 @@ public class ArticleSummaryGenerator {
         String message = userMessage(title, content, difficulty) + "\n\n" + feedback(previous, problems);
         ClaudeRequest request = new ClaudeRequest(properties.model(), properties.maxTokens(),
             properties.outputRegenerateEffort(), systemPrompt, message, properties.claudeThinking());
-        return claudeClient.generate(request, ArticleSummaryOutput.class);
+        return call(request, title);
     }
 
     /**
@@ -56,13 +71,27 @@ public class ArticleSummaryGenerator {
     public ClaudeResult<ArticleSummaryOutput> repair(String title, ArticleDifficulty difficulty,
         ArticleSummaryOutput previous, String problems) {
         ClaudeRequest request = new ClaudeRequest(properties.model(), properties.maxTokens(),
-            properties.outputRepairEffort(), systemPrompt, repairMessage(title, difficulty, previous, problems),
+            properties.outputRepairEffort(), systemPrompt, repairMessage(title, difficulty, previous, problems, serverTitle),
             properties.claudeRepairThinking());
-        return claudeClient.generate(request, ArticleSummaryOutput.class);
+        return call(request, title);
+    }
+
+    // 제목은 서버가 채우므로 AI 응답 스키마에 없다. 받은 답에 입력 제목을 넣어 검증한다
+    private ClaudeResult<ArticleSummaryOutput> call(ClaudeRequest request, String title) {
+        if (!serverTitle) {
+            return claudeClient.generate(request, ArticleSummaryOutput.class);
+        }
+        ClaudeResult<ArticleSummaryAiOutput> result = claudeClient.generate(request, ArticleSummaryAiOutput.class);
+        return new ClaudeResult<>(result.output() == null ? null : result.output().withTitle(title), result.usage());
     }
 
     static String repairMessage(String title, ArticleDifficulty difficulty, ArticleSummaryOutput previous,
         String problems) {
+        return repairMessage(title, difficulty, previous, problems, true);
+    }
+
+    static String repairMessage(String title, ArticleDifficulty difficulty, ArticleSummaryOutput previous,
+        String problems, boolean serverTitle) {
         return "<title>" + title + "</title>\n"
             + "<difficulty>" + difficulty.name() + "</difficulty>\n"
             + "<previous_answer>\n"
@@ -73,7 +102,7 @@ public class ArticleSummaryGenerator {
             + "</previous_answer>\n"
             + "<problems>\n" + problems + "\n</problems>\n"
             + "이번에는 기사 본문 없이 이전 답만 고칩니다. 위 문제만 고치고 나머지는 그대로 둡니다.\n"
-            + "- title은 <title>의 제목을 글자 그대로 씁니다.\n"
+            + (serverTitle ? "" : "- title은 <title>의 제목을 글자 그대로 씁니다.\n")
             + "- 글자 수를 줄일 때는 수식어나 부가 정보를 덜어 냅니다. 이전 답에 없던 내용이나 숫자를 새로 넣지 않습니다.\n"
             + "- evidence는 이전 답의 구절을 글자 하나 바꾸지 말고 같은 순서로 그대로 옮깁니다.";
     }
@@ -106,11 +135,11 @@ public class ArticleSummaryGenerator {
             + "<article>\n" + content + "\n</article>";
     }
 
-    private static String loadSystemPrompt() {
+    private static String loadSystemPrompt(String path) {
         try {
-            return new ClassPathResource(SYSTEM_PROMPT_PATH).getContentAsString(StandardCharsets.UTF_8);
+            return new ClassPathResource(path).getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new UncheckedIOException("요약 프롬프트를 읽지 못했습니다: " + SYSTEM_PROMPT_PATH, e);
+            throw new UncheckedIOException("요약 프롬프트를 읽지 못했습니다: " + path, e);
         }
     }
 }

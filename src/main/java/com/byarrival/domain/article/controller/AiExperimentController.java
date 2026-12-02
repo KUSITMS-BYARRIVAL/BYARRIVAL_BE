@@ -44,23 +44,28 @@ public class AiExperimentController {
 
     @Operation(summary = "요약 설정 비교(생각 켬/끔 등)",
         description = "같은 기사로 변형마다 배치와 같은 경로(검증·재시도)로 요약해 통과율·호출 수·토큰·예상 비용을 비교한다. "
-            + "저장하지 않는다. 최대 30건, 예산 기본 $0.30(최대 $1)을 넘으면 멈춘다. variants를 비우면 "
+            + "저장하지 않는다. articleIds로 기사를 고정하고 rounds로 반복할 수 있다. 변형의 serverTitle·repairNumbers를 false로 주면 그 개선 전 방식으로 돌린다. 최대 30건, 예산 기본 $0.30(최대 $1)을 넘으면 멈춘다. variants를 비우면 "
             + "현재(생각 켬)·생각 끔·수선만 생각 끔 세 가지를 돌린다. 실제 API를 호출해 비용이 든다.")
     @PostMapping("/summary")
     public ApiResponse<ExperimentResult> compareSummaries(@RequestBody SummaryExperimentRequest request) {
-        return ApiResponse.ok(experimentService.compareSummaries(request.serviceDate(),
-            request.limit() == null ? 20 : request.limit(), request.budgetUsd(), request.variants()));
+        return ApiResponse.ok(experimentService.compareSummaries(request.serviceDate(), request.articleIds(),
+            request.limit() == null ? 20 : request.limit(), request.rounds() == null ? 1 : request.rounds(),
+            request.budgetUsd(), request.variants()));
     }
 
     /**
-     * @param serviceDate 실험할 기사의 서비스일
-     * @param limit       기사 수. 기본 20, 최대 30
+     * @param serviceDate 실험할 기사의 서비스일. articleIds를 주면 쓰지 않는다
+     * @param articleIds  실험할 기사를 직접 정한다. 응답의 articleIds를 넣으면 같은 기사로 다시 비교한다
+     * @param limit       기사 수. 기본 20, 최대 30. articleIds를 주면 쓰지 않는다
+     * @param rounds      같은 기사 묶음을 반복하는 횟수. 기본 1, 최대 5(기사 수 × 반복은 60 이하)
      * @param budgetUsd   예상 비용 상한. 기본 0.30, 최대 1.0
      * @param variants    비교할 설정. 비우면 기본 세 가지
      */
     public record SummaryExperimentRequest(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate serviceDate,
+        List<Long> articleIds,
         Integer limit,
+        Integer rounds,
         Double budgetUsd,
         List<Variant> variants
     ) {

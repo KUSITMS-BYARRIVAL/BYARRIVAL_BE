@@ -180,19 +180,34 @@ class ArticleSummaryValidatorTest {
     }
 
     @Test
-    void 근거_구절이나_숫자를_어기면_본문이_필요하다고_알려준다() {
+    void 근거_구절이나_문장_수를_어기면_본문이_필요하다고_알려준다() {
         ArticleSummaryOutput wrongEvidence = new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, ONE_LINE,
             List.of("가".repeat(31) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."),
             List.of("한국은행이 기준금리를 동결했다", "본문에 없는 지어낸 구절이다", "시장에서는 연내 인하를 점친다"), KEYWORDS);
-        ArticleSummaryOutput wrongNumber = new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, ONE_LINE,
-            List.of("기준금리를 연 2.5%로 동결했습니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, KEYWORDS);
         ArticleSummaryOutput twoSentences = output(TITLE, ArticleDifficulty.EASY, "첫째 문장입니다.", "둘째 문장입니다.");
 
-        for (ArticleSummaryOutput output : List.of(wrongEvidence, wrongNumber, twoSentences)) {
+        for (ArticleSummaryOutput output : List.of(wrongEvidence, twoSentences)) {
             assertThatThrownBy(() -> validator.validate(output, TITLE, CONTENT, ArticleDifficulty.EASY))
                 .isInstanceOfSatisfying(ArticleSummaryInvalidException.class,
                     e -> assertThat(e.isNeedsArticle()).isTrue());
         }
+    }
+
+    @Test
+    void 근거_구절은_맞고_숫자만_구절에_없으면_본문_없이_숫자를_빼게_한다() {
+        ArticleSummaryOutput wrongNumber = new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, ONE_LINE,
+            List.of("기준금리를 연 2.5%로 동결했습니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, KEYWORDS);
+
+        assertThatThrownBy(() -> validator.validate(wrongNumber, TITLE, CONTENT, ArticleDifficulty.EASY))
+            .isInstanceOfSatisfying(ArticleSummaryInvalidException.class, e -> {
+                assertThat(e.isNeedsArticle()).isFalse();
+                assertThat(e.getMessage()).contains("[2.5]", EVIDENCE.getFirst(), "summary 1번 문장에서 빼고");
+            });
+        // 수정 전 방식(로컬 실험 비교용)은 본문째 다시 쓰게 한다
+        assertThatThrownBy(() -> new ArticleSummaryValidator(false)
+            .validate(wrongNumber, TITLE, CONTENT, ArticleDifficulty.EASY))
+            .isInstanceOfSatisfying(ArticleSummaryInvalidException.class,
+                e -> assertThat(e.isNeedsArticle()).isTrue());
     }
 
     @Test

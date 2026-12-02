@@ -23,4 +23,15 @@ class SummaryExperimentServiceTest {
                 org.assertj.core.groups.Tuple.tuple("disabled", "disabled"),
                 org.assertj.core.groups.Tuple.tuple("adaptive", "disabled"));
     }
+
+    @Test
+    void 수정_전_프롬프트만_AI에게_제목을_옮기게_한다() throws Exception {
+        String current = new org.springframework.core.io.ClassPathResource(ArticleSummaryGenerator.SYSTEM_PROMPT_PATH)
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String before = new org.springframework.core.io.ClassPathResource(ArticleSummaryGenerator.BEFORE_PROMPT_PATH)
+            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(current).doesNotContain("- title:");
+        assertThat(before).contains("- title:");
+    }
 }

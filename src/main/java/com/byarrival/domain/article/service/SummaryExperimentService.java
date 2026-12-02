@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,9 @@ import org.springframework.stereotype.Service;
 public class SummaryExperimentService {
 
     static final int MAX_ARTICLES = 30;
+    static final int MAX_ROUNDS = 5;
+    // 변형 하나에서 요약하는 횟수(기사 수 × 반복 횟수) 상한
+    static final int MAX_RUNS_PER_VARIANT = 60;
     static final double MAX_BUDGET_USD = 1.0;
     static final double DEFAULT_BUDGET_USD = 0.30;
     // 예산을 넘었는지 이만큼씩 동시에 요약할 때마다 확인한다
@@ -56,7 +60,6 @@ public class SummaryExperimentService {
     private final ArticleCollectService articleCollectService;
     private final ArticleRepository articleRepository;
     private final ArticleSummaryStore summaryStore;
-    private final ArticleSummaryValidator validator;
     private final ArticleCrawler crawler;
     private final ClaudeClient claudeClient;
     private final ArticleSummaryProperties baseProperties;
@@ -65,14 +68,13 @@ public class SummaryExperimentService {
 
     public SummaryExperimentService(FeedCollectService feedCollectService,
         ArticleCollectService articleCollectService, ArticleRepository articleRepository,
-        ArticleSummaryStore summaryStore, ArticleSummaryValidator validator, ArticleCrawler crawler,
+        ArticleSummaryStore summaryStore, ArticleCrawler crawler,
         ClaudeClient claudeClient, ArticleSummaryProperties baseProperties, AnthropicProperties anthropicProperties,
         @Qualifier("articleSummaryExecutor") ExecutorService executor) {
         this.feedCollectService = feedCollectService;
         this.articleCollectService = articleCollectService;
         this.articleRepository = articleRepository;
         this.summaryStore = summaryStore;
-        this.validator = validator;
         this.crawler = crawler;
         this.claudeClient = claudeClient;
         this.baseProperties = baseProperties;
@@ -101,13 +103,26 @@ public class SummaryExperimentService {
             saveFailedFeedIds, withContent);
     }
 
-    public ExperimentResult compareSummaries(LocalDate serviceDate, int limit, Double budgetUsd,
-        List<Variant> variants) {
-        if (serviceDate == null) {
-            throw new BusinessException(CommonErrorCode.INVALID_INPUT_VALUE, "serviceDate가 필요합니다.");
+    /**
+     * @param articleIds 실험할 기사. 주면 serviceDate·limit 대신 이 기사들을 이 순서로 쓴다
+     * @param rounds     같은 기사 묶음을 반복해 요약하는 횟수(1~5). 응답이 매번 달라 여러 번 돌려 평균을 본다
+     */
+    public ExperimentResult compareSummaries(LocalDate serviceDate, List<Long> articleIds, int limit, int rounds,
+        Double budgetUsd, List<Variant> variants) {
+        boolean fixed = articleIds != null && !articleIds.isEmpty();
+        if (!fixed && serviceDate == null) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT_VALUE, "serviceDate나 articleIds가 필요합니다.");
         }
-        if (limit < 1 || limit > MAX_ARTICLES) {
+        int articleCount = fixed ? articleIds.size() : limit;
+        if (articleCount < 1 || articleCount > MAX_ARTICLES) {
             throw new BusinessException(CommonErrorCode.INVALID_INPUT_VALUE, "기사 수는 1~" + MAX_ARTICLES + "건입니다.");
+        }
+        if (rounds < 1 || rounds > MAX_ROUNDS) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT_VALUE, "반복 횟수는 1~" + MAX_ROUNDS + "번입니다.");
+        }
+        if (articleCount * rounds > MAX_RUNS_PER_VARIANT) {
+            throw new BusinessException(CommonErrorCode.INVALID_INPUT_VALUE,
+                "기사 수 × 반복 횟수는 " + MAX_RUNS_PER_VARIANT + " 이하입니다.");
         }
         double budget = budgetUsd == null ? DEFAULT_BUDGET_USD : budgetUsd;
         if (budget <= 0 || budget > MAX_BUDGET_USD) {
@@ -116,7 +131,7 @@ public class SummaryExperimentService {
         List<Variant> plan = variants == null || variants.isEmpty() ? defaultVariants() : variants;
         plan.forEach(SummaryExperimentService::validate);
 
-        Samples samples = loadSamples(serviceDate, limit);
+        Samples samples = fixed ? loadSamples(articleIds) : loadSamples(serviceDate, limit);
         if (samples.inputs().isEmpty()) {
             throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND,
                 "실험할 기사가 없습니다. 먼저 /api/test/ai-experiments/seed로 기사를 모으세요.");
@@ -131,15 +146,21 @@ public class SummaryExperimentService {
             }
             ArticleSummaryService service = serviceFor(variant);
             List<ArticleTrial> trials = new ArrayList<>();
-            List<Sample> inputs = samples.inputs();
-            for (int from = 0; from < inputs.size(); from += CHUNK_SIZE) {
+            // 반복마다 같은 기사를 같은 순서로 돌린다
+            List<Run> runs = new ArrayList<>();
+            for (int round = 1; round <= rounds; round++) {
+                for (Sample sample : samples.inputs()) {
+                    runs.add(new Run(round, sample));
+                }
+            }
+            for (int from = 0; from < runs.size(); from += CHUNK_SIZE) {
                 if (spent >= budget) {
                     stopped = true;
                     break;
                 }
-                List<CompletableFuture<ArticleTrial>> futures = inputs.subList(from,
-                        Math.min(from + CHUNK_SIZE, inputs.size())).stream()
-                    .map(sample -> CompletableFuture.supplyAsync(() -> run(service, sample), executor))
+                List<CompletableFuture<ArticleTrial>> futures = runs.subList(from,
+                        Math.min(from + CHUNK_SIZE, runs.size())).stream()
+                    .map(r -> CompletableFuture.supplyAsync(() -> run(service, r), executor))
                     .toList();
                 for (CompletableFuture<ArticleTrial> future : futures) {
                     ArticleTrial trial = future.join();
@@ -151,15 +172,16 @@ public class SummaryExperimentService {
             log.info("[AI 실험] 변형={} 기사 {}건 · 누적 예상 비용 ${}", variant.name(), trials.size(),
                 String.format("%.4f", spent));
         }
-        return new ExperimentResult(serviceDate, samples.inputs().size(), samples.skipped(), budget,
+        List<Long> usedIds = samples.inputs().stream().map(sample -> sample.input().articleId()).toList();
+        return new ExperimentResult(serviceDate, usedIds, samples.inputs().size(), rounds, samples.skipped(), budget,
             Math.round(spent * 10000) / 10000.0, stopped, results);
     }
 
     static List<Variant> defaultVariants() {
         return List.of(
-            new Variant("현재(생각 켬)", "adaptive", "adaptive", null, null, null),
-            new Variant("생각 끔", "disabled", "disabled", null, null, null),
-            new Variant("수선만 생각 끔", "adaptive", "disabled", null, null, null));
+            new Variant("현재(생각 켬)", null, null, "adaptive", "adaptive", null, null, null),
+            new Variant("생각 끔", null, null, "disabled", "disabled", null, null, null),
+            new Variant("수선만 생각 끔", null, null, "adaptive", "disabled", null, null, null));
     }
 
     private static void validate(Variant variant) {
@@ -187,21 +209,52 @@ public class SummaryExperimentService {
             or(variant.repairEffort(), baseProperties.repairEffort()), baseProperties.concurrency(),
             baseProperties.maxRetries(), or(variant.thinking(), baseProperties.thinking()),
             or(variant.repairThinking(), baseProperties.repairThinking()));
-        return new ArticleSummaryService(new ArticleSummaryGenerator(claudeClient, properties), validator,
+        // 비운 값은 지금 운영 방식(켬)이다. false로 주면 그 개선 전 방식으로 요약한다
+        boolean serverTitle = !Boolean.FALSE.equals(variant.serverTitle());
+        boolean repairNumbers = !Boolean.FALSE.equals(variant.repairNumbers());
+        return new ArticleSummaryService(new ArticleSummaryGenerator(claudeClient, properties, serverTitle),
+            new ArticleSummaryValidator(repairNumbers),
             summaryStore, executor, properties);
     }
 
-    private ArticleTrial run(ArticleSummaryService service, Sample sample) {
+    private ArticleTrial run(ArticleSummaryService service, Run run) {
+        Sample sample = run.sample();
         try {
             SummaryTrial trial = service.trial(sample.input(), sample.difficulty());
-            return new ArticleTrial(sample.input().articleId(), sample.input().title(), trial.summary() != null,
+            return new ArticleTrial(run.round(), sample.input().articleId(), sample.input().title(),
+                trial.summary() != null,
                 trial.usage().calls(), trial.usage().tokens(),
                 trial.summary() == null ? List.of() : trial.summary().sentences(), trial.problems());
         } catch (RuntimeException e) {
             log.warn("[AI 실험] articleId={} 실패 - {}", sample.input().articleId(), e.getClass().getSimpleName());
-            return new ArticleTrial(sample.input().articleId(), sample.input().title(), false, 0, TokenUsage.ZERO,
+            return new ArticleTrial(run.round(), sample.input().articleId(), sample.input().title(), false, 0,
+                TokenUsage.ZERO,
                 List.of(), List.of("오류: " + e.getClass().getSimpleName()));
         }
+    }
+
+    // 정한 기사를 정한 순서로 쓴다. 본문이 지워졌으면 원문을 다시 가져온다
+    private Samples loadSamples(List<Long> articleIds) {
+        List<Sample> samples = new ArrayList<>();
+        List<Long> skipped = new ArrayList<>();
+        for (Long articleId : articleIds.stream().distinct().toList()) {
+            RegenerationSource source = summaryStore.loadForRegeneration(articleId).orElse(null);
+            if (source == null) {
+                skipped.add(articleId);
+                continue;
+            }
+            if (source.content() != null) {
+                samples.add(sampleOf(source, source.content()));
+                continue;
+            }
+            CrawlResult crawled = crawler.crawl(source.link());
+            if (crawled.article() == null) {
+                skipped.add(articleId);
+                continue;
+            }
+            samples.add(sampleOf(source, crawled.article().cleanedContent()));
+        }
+        return new Samples(samples, skipped);
     }
 
     // 본문이 남은 기사(요약 전)를 먼저 쓰고, 모자라면 요약을 마친 기사의 원문을 다시 가져온다
@@ -246,18 +299,30 @@ public class SummaryExperimentService {
         long calls = 0;
         int passed = 0;
         Map<String, Integer> problemCounts = new LinkedHashMap<>();
+        Map<Integer, int[]> byRound = new TreeMap<>();
+        Map<Long, int[]> byArticle = new LinkedHashMap<>();
         for (ArticleTrial trial : trials) {
+            int pass = trial.passed() ? 1 : 0;
+            int[] round = byRound.computeIfAbsent(trial.round(), key -> new int[2]);
+            round[0] += pass;
+            round[1]++;
+            int[] article = byArticle.computeIfAbsent(trial.articleId(), key -> new int[2]);
+            article[0] += pass;
+            article[1]++;
             tokens = tokens.plus(trial.tokens());
             calls += trial.calls();
             passed += trial.passed() ? 1 : 0;
             trial.problems().forEach(problem -> problemCounts.merge(problemKey(problem), 1, Integer::sum));
         }
+        List<Double> roundPassRates = byRound.values().stream().map(r -> round(100.0 * r[0] / r[1])).toList();
+        Map<Long, String> articlePasses = new LinkedHashMap<>();
+        byArticle.forEach((id, a) -> articlePasses.put(id, a[0] + "/" + a[1]));
         int count = trials.size();
         return new VariantResult(variant, count, passed, count == 0 ? 0 : round(100.0 * passed / count), calls,
             count == 0 ? 0 : round((double) calls / count), tokens.inputTokens(), tokens.cacheWriteTokens(),
             tokens.cacheReadTokens(), tokens.outputTokens(),
             calls == 0 ? 0 : Math.round((double) tokens.outputTokens() / calls),
-            Math.round(cost(tokens) * 10000) / 10000.0, problemCounts, trials);
+            Math.round(cost(tokens) * 10000) / 10000.0, roundPassRates, articlePasses, problemCounts, trials);
     }
 
     // "모드: 사유1 | 사유2"에서 모드와 첫 사유만 남기고 숫자를 지워 같은 규칙끼리 묶는다
@@ -288,6 +353,9 @@ public class SummaryExperimentService {
     private record Samples(List<Sample> inputs, List<Long> skipped) {
     }
 
+    private record Run(int round, Sample sample) {
+    }
+
     /**
      * @param fetchedFeeds    RSS를 받아 온 Feed 수
      * @param withContent     이 서비스일에 본문이 남아 요약 실험에 바로 쓸 수 있는 기사 수
@@ -299,42 +367,52 @@ public class SummaryExperimentService {
     /**
      * 비교할 설정. 비운 값은 yaml(ai.summary) 값을 쓴다.
      *
+     * @param serverTitle    제목을 서버가 채우는지. 비우면 true(운영). false면 AI가 제목까지 옮기던 수정 전 방식
+     * @param repairNumbers  숫자가 근거 구절에 없을 때 본문 없이 수선하는지. 비우면 true(운영). false면 본문째 재작성하던 수정 전 방식
      * @param thinking       첫 시도·재작성의 생각 설정(adaptive·disabled)
      * @param repairThinking 형식만 고치는 수선의 생각 설정(adaptive·disabled)
      * @param effort         첫 시도 effort(low·medium·high)
      */
-    public record Variant(String name, String thinking, String repairThinking, String effort,
+    public record Variant(String name, Boolean serverTitle, Boolean repairNumbers, String thinking, String repairThinking, String effort,
                           String regenerateEffort, String repairEffort) {
     }
 
     /**
-     * @param skippedArticleIds 원문을 다시 가져오지 못해 뺀 기사
+     * @param articleIds        실험한 기사. 다음 실험에 그대로 넣으면 같은 기사로 비교한다
+     * @param articles          기사 수(반복 전)
+     * @param skippedArticleIds 없거나 원문을 다시 가져오지 못해 뺀 기사
      * @param spentUsd          모든 변형의 예상 비용 합(yaml 가격 기준)
      * @param stoppedByBudget   예산을 넘어 중간에 멈췄는지
      */
-    public record ExperimentResult(LocalDate serviceDate, int articles, List<Long> skippedArticleIds,
+    public record ExperimentResult(LocalDate serviceDate, List<Long> articleIds, int articles, int rounds,
+                                   List<Long> skippedArticleIds,
                                    double budgetUsd, double spentUsd, boolean stoppedByBudget,
                                    List<VariantResult> variants) {
     }
 
     /**
-     * @param passRate           검증을 통과한 기사 비율(%)
+     * @param articles           요약한 횟수(기사 수 × 반복 횟수)
+     * @param passRate           검증을 통과한 비율(%)
      * @param avgCalls           기사 하나에 쓴 평균 호출 수(재시도 포함)
      * @param avgOutputPerCall   호출 한 번의 평균 출력 토큰(생각 토큰 포함)
      * @param estimatedCostUsd   예상 비용(yaml 가격 기준)
+     * @param roundPassRates     반복마다의 통과율(%). 들쭉날쭉하면 차이가 우연일 수 있다
+     * @param articlePasses      기사별 통과 횟수("통과/반복")
      * @param problemCounts      실패 사유별 횟수("모드: 첫 사유")
      */
     public record VariantResult(Variant variant, int articles, int passed, double passRate, long calls,
                                 double avgCalls, long inputTokens, long cacheWriteTokens, long cacheReadTokens,
                                 long outputTokens, long avgOutputPerCall, double estimatedCostUsd,
+                                List<Double> roundPassRates, Map<Long, String> articlePasses,
                                 Map<String, Integer> problemCounts, List<ArticleTrial> items) {
     }
 
     /**
+     * @param round     몇 번째 반복인지(1부터)
      * @param sentences 검증을 통과한 3문장 요약. 실패했으면 비어 있다
      * @param problems  시도마다 실패한 사유
      */
-    public record ArticleTrial(Long articleId, String title, boolean passed, long calls, TokenUsage tokens,
+    public record ArticleTrial(int round, Long articleId, String title, boolean passed, long calls, TokenUsage tokens,
                                List<String> sentences, List<String> problems) {
     }
 }

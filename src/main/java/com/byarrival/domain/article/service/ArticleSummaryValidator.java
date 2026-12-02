@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,6 +32,20 @@ public class ArticleSummaryValidator {
     private static final String POLITE_ENDING = "니다";
     // 근거 구절이 너무 짧으면 본문 아무 데나 들어맞는다
     private static final int MIN_EVIDENCE_LENGTH = 8;
+
+    // true면 근거 구절은 맞는데 요약 문장의 숫자만 구절에 없을 때, 본문 없이 고치는 수선(repair)으로 처리한다.
+    // 숫자를 빼는 일은 본문이 없어도 되므로 본문 전체를 다시 보내는 재작성보다 싸다(2026-12-03).
+    // false는 로컬 실험에서 수정 전과 비교할 때만 쓴다
+    private final boolean repairMissingNumbers;
+
+    @Autowired
+    public ArticleSummaryValidator() {
+        this(true);
+    }
+
+    ArticleSummaryValidator(boolean repairMissingNumbers) {
+        this.repairMissingNumbers = repairMissingNumbers;
+    }
     private static final Pattern TITLE_IGNORABLE = Pattern.compile("[\\p{IsPunctuation}\\p{IsWhite_Space}]");
 
     /**
@@ -135,7 +150,15 @@ public class ArticleSummaryValidator {
             }
             if (i < sentences.size() && sentences.get(i) != null) {
                 Set<String> missing = missingNumbers(sentences.get(i), AiTextMatcher.numbersOf(quote));
-                if (!missing.isEmpty()) {
+                if (missing.isEmpty()) {
+                    continue;
+                }
+                if (repairMissingNumbers) {
+                    // 근거 구절은 본문과 맞았으므로 구절은 그대로 두고 문장에서 숫자만 빼게 한다
+                    problems.add("summary " + (i + 1) + "번 문장의 숫자 " + missing + "가 evidence " + (i + 1)
+                        + "번 구절에 없습니다: \"" + quote + "\". evidence는 그대로 두고, 이 숫자를 summary "
+                        + (i + 1) + "번 문장에서 빼고 다시 쓰세요.");
+                } else {
                     problems.needArticle("summary " + (i + 1) + "번 문장의 숫자 " + missing + "가 evidence " + (i + 1)
                         + "번 구절에 없습니다. 근거 구절에 적힌 숫자를 그대로 쓰세요.");
                 }
