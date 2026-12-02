@@ -10,6 +10,7 @@ import com.byarrival.domain.user.entity.RestrictionPeriod;
 import com.byarrival.domain.user.entity.SocialProvider;
 import com.byarrival.domain.user.entity.TravelType;
 import com.byarrival.domain.user.entity.UserRestriction;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -25,6 +26,7 @@ public final class AdminMemberResponses {
      * @param page          현재 페이지(1부터)
      * @param totalElements 검색 조건에 맞는 회원 수
      */
+    @Schema(name = "AdminMemberPage")
     public record Page(List<Item> members, int page, int size, long totalElements, int totalPages, boolean hasNext) {
     }
 
@@ -33,6 +35,7 @@ public final class AdminMemberResponses {
      * @param region   근무 지역. 고르지 않았으면 null
      * @param status   정상 또는 이용 제한
      */
+    @Schema(name = "AdminMemberItem")
     public record Item(Long memberId, String nickname, SocialProvider provider, TravelType travelType,
                        LocalDateTime joinedAt, Job jobGroup, Region region, AdminMemberStatus status) {
 
@@ -42,6 +45,7 @@ public final class AdminMemberResponses {
         }
     }
 
+    @Schema(name = "AdminMemberJob")
     public record Job(JobGroup code, String name) {
 
         public static Job from(JobGroup jobGroup) {
@@ -53,6 +57,7 @@ public final class AdminMemberResponses {
      * @param sidoName    시/도 이름(예: 서울)
      * @param sigunguName 시/군/구 이름(예: 강남구)
      */
+    @Schema(name = "AdminMemberRegion")
     public record Region(String sidoName, String sigunguName) {
 
         public static Region of(String sidoName, String sigunguName) {
@@ -64,6 +69,7 @@ public final class AdminMemberResponses {
         }
     }
 
+    @Schema(name = "AdminMemberStreak")
     public record Streak(int current, int longest) {
 
         public static Streak from(StreakDays days) {
@@ -80,6 +86,7 @@ public final class AdminMemberResponses {
      * @param restriction           지금 적용 중인 이용 제한. 없으면 null
      * @param restrictionHistory    이용 제한 조치 이력. 최근 순
      */
+    @Schema(name = "AdminMemberDetail")
     public record Detail(Long memberId, String nickname, SocialProvider provider, TravelType travelType,
                          LocalDateTime joinedAt, boolean onboardingCompleted, LocalDateTime lastRideAt,
                          Integer defaultCommuteMinutes, List<DailyCommuteResponse> weeklyCommute, Job jobGroup,
@@ -93,6 +100,7 @@ public final class AdminMemberResponses {
      * @param restriction        지금 적용 중인 이용 제한. 없으면 null
      * @param restrictionHistory 이용 제한 조치 이력. 최근 순
      */
+    @Schema(name = "AdminMemberRestrictionResult")
     public record RestrictionResult(Long memberId, AdminMemberStatus status, Restriction restriction,
                                     List<RestrictionHistory> restrictionHistory) {
     }
@@ -100,6 +108,7 @@ public final class AdminMemberResponses {
     /**
      * @param endsAt 제한이 끝나는 시각. 영구 제한이면 null
      */
+    @Schema(name = "AdminMemberRestriction")
     public record Restriction(Long restrictionId, RestrictionPeriod period, String reason, LocalDateTime startsAt,
                               LocalDateTime endsAt) {
 
@@ -116,6 +125,7 @@ public final class AdminMemberResponses {
      * @param releasedBy   해제한 운영자 이메일. 해제하지 않았으면 null
      * @param active       지금 적용 중인지
      */
+    @Schema(name = "AdminMemberRestrictionHistory")
     public record RestrictionHistory(Long restrictionId, RestrictionPeriod period, String reason,
                                      LocalDateTime startsAt, LocalDateTime endsAt, String restrictedBy,
                                      LocalDateTime releasedAt, String releasedBy, boolean active) {
