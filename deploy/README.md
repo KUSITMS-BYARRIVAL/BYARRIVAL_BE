@@ -29,6 +29,17 @@ HTTP(80) 요청은 HTTPS(443)로 리다이렉트합니다. 80에서는 인증서
 
 `/actuator`는 Nginx에서 막혀 있어 외부에서 접근할 수 없습니다. 밖에서는 `/healthz`로 전체 상태(앱·DB·Redis)만 볼 수 있고, IP마다 초당 1회(순간 10회)로 제한합니다(넘으면 429).
 
+### 앱 컨테이너 메모리 제한
+
+`app-blue`·`app-green`에 `mem_limit: 1200m`을 둡니다(compose의 `x-app` 앵커라 두 쪽에 같이 걸립니다). 제한이 없으면 앱이 메모리를 과하게 써서 같은 서버의 Postgres·Redis까지 밀어낼 수 있어, 앱이 한도를 넘으면 그 컨테이너만 OOM으로 정리되도록 막는 것이 목적입니다.
+
+- **힙은 `.env`의 `JAVA_OPTS`(`-Xms256m -Xmx768m`)로 고정합니다.** 힙을 이미 명시했으므로 `-XX:MaxRAMPercentage`(컨테이너 크기에서 힙을 역산하는 옵션)는 쓰지 않습니다. 넣어도 명시한 `-Xmx`가 우선이라 무시됩니다.
+- **컨테이너 상한 = 힙 + 비힙 여유.** JVM 전체 메모리는 힙(최대 768m) 위에 메타스페이스·스레드 스택·코드 캐시·다이렉트 버퍼·GC 몫이 더 붙어 Spring Boot 기준 대략 300~400MiB가 더 듭니다. 1200m은 힙 위로 약 432MiB 여유를 둔 값입니다(통상 권장치 `Xmx × 1.5 ≈ 1152m`와 비슷).
+- **배포 중 동시 기동까지 확인.** 서버는 4GB(가비아 Gen2) + swap 2GB입니다. blue+green이 같이 뜨는 전환 순간에 `2 × 1200m = 2400MiB`, 여기에 Postgres·Redis·Nginx(~550MiB)와 모니터링 스택(Prometheus·exporter·Grafana·Alertmanager 실사용 ~480MiB), OS·도커(~350MiB)를 더해도 약 3.8GiB 안에 들어옵니다. 순간 초과분은 swap이 받칩니다.
+- **perf로 상한 확인.** `perf/docker-compose.perf.yml`의 앱도 `mem_limit: 1200m`·`cpus: 2`·같은 `JAVA_OPTS`로 돕니다. `perf/run.sh stress`(조회를 초당 2→10회로 올림)를 돌렸을 때 컨테이너 cgroup 최대 메모리는 **약 646MiB**(힙 768m을 다 쓰기도 전)로 1200m의 절반 수준이었고, OOM kill이나 재시작 없이 모든 p95 기준을 통과했습니다(2026-12-01 로컬 측정). 상한은 이 실측 피크가 아니라 힙 한도(`-Xmx768m`)를 기준으로 잡았습니다. 힙이 꽉 찼을 때 비힙까지 더한 전체 사용량은 대략 1,070~1,170MiB로 **추정**되지만(위 300~400MiB 비힙 추정에 기반), 이는 측정된 최댓값도 설정된 상한도 아닙니다. 조회 부하에서 잰 646MiB나 이 추정치가 배치 등 다른 워크로드의 최댓값을 보장하지는 않으며, 비힙이 추정보다 커지면 1200m 상한에 도달해 컨테이너가 OOM으로 정리될 수 있습니다. 배포 후 Grafana(JVM 힙·서버 메모리)로 실제 사용량을 확인하고, 야간 배치 시간대가 포함된 값을 보고 필요하면 조정합니다.
+
+서버를 더 큰 사양으로 옮기면 힙(`JAVA_OPTS`)과 이 값을 함께 올립니다.
+
 ## 모니터링
 
 ### 디스코드 알림
@@ -54,7 +65,7 @@ Grafana 접속:
 ssh -L 3000:127.0.0.1:3000 ubuntu@<서버 IP>
 ```
 
-터널을 연 채로 브라우저에서 `http://localhost:3000`에 `admin` / `GRAFANA_ADMIN_PASSWORD`로 로그인합니다. Prometheus 데이터 소스는 자동으로 등록됩니다. `BYARRIVAL 운영` 대시보드(p95, 5xx, API별 p95, DB, 서버 자원, 백업)도 자동으로 등록됩니다. 고칠 때는 `deploy/grafana/dashboards/byarrival.json`을 바꿉니다.
+터널을 연 채로 브라우저에서 `http://localhost:3000`에 `admin` / `GRAFANA_ADMIN_PASSWORD`로 로그인합니다. Prometheus 데이터 소스는 자동으로 등록됩니다. `.env`에 `LOKI_*`가 있으면 Grafana Cloud Loki 데이터 소스도 자동으로 등록되어, `BYARRIVAL 운영` 대시보드 맨 아래 `앱·Nginx 로그` 패널에서 로그를 볼 수 있습니다. `BYARRIVAL 운영` 대시보드(p95, 5xx, API별 p95, DB, 서버 자원, 백업, 로그)를 고칠 때는 `deploy/grafana/dashboards/byarrival.json`을 바꿉니다.
 
 앱이 따로 남기는 메트릭:
 
@@ -67,6 +78,20 @@ ssh -L 3000:127.0.0.1:3000 ubuntu@<서버 IP>
 | `byarrival_feed_deactivated_total` | 연속 실패로 자동 비활성화한 Feed 수 |
 
 blue/green 중 쉬고 있는 쪽은 꺼져 있으므로 Prometheus Targets에서 한쪽이 DOWN으로 보이는 것이 정상입니다.
+
+### 로그 수집 (Alloy → Grafana Cloud Loki)
+
+Docker 로그는 컨테이너당 10MB×3개까지만 남아, 장애가 난 뒤에는 원인 로그가 이미 지워져 있을 수 있습니다. 그래서 수집기 **Alloy**가 앱(blue/green)·Nginx 컨테이너 로그를 모아 **Grafana Cloud Loki**(무료 티어)로 보냅니다. 서버 부담을 줄이려고 Loki를 직접 띄우지 않고 서버에는 수집기만 둡니다. 설정은 `deploy/alloy/config.alloy`에 있고, `.env`에 `LOKI_TOKEN`이 있을 때만 `deploy.sh`가 띄웁니다(메모리 128MB 제한).
+
+Alloy는 메트릭도 중계합니다. 로컬 Prometheus의 `remote_write`를 받아 Grafana Cloud로 전달해, Grafana Cloud 접속 정보(로그·메트릭 모두)를 Alloy 한 곳에 모읍니다. 그래서 `prometheus.yml`에는 비밀도 환경별 값도 들어가지 않습니다. 예전에는 서버 `prometheus.yml`에만 `remote_write`를 수동으로 넣어 배포 때마다 지워졌는데, 이제 저장소의 설정으로 관리합니다. Alloy가 떠 있지 않으면 `remote_write`가 실패해 Prometheus에 경고 로그가 남지만, 로컬 메트릭 수집과 대시보드는 영향받지 않습니다.
+
+Nginx 접근 로그는 JSON으로 남깁니다(`deploy/nginx/default.conf`의 `log_format json_combined`). Grafana의 Loki 패널에서 `{job="byarrival", service="nginx"} | json`으로 필드를 풀어 조회합니다. 앱 로그는 `{job="byarrival", service=~"app-.*"}`로 봅니다. Alloy UI는 서버 localhost의 12345 포트에 열려 있어 `ssh -L 12345:127.0.0.1:12345 ...`로 접속해 수집 상태를 확인할 수 있습니다.
+
+**Docker 소켓 마운트(보안):** Alloy는 컨테이너 목록과 로그를 Docker API로 읽으려고 `/var/run/docker.sock`을 **읽기 전용(`:ro`)**으로 마운트합니다. 읽기 전용이어도 Docker API 조회 권한(컨테이너·이미지·네트워크 열람 등)이 생기므로, 소켓에 접근할 수 있는 컨테이너는 호스트 정보를 폭넓게 볼 수 있습니다. 로그 수집기로는 공식 `grafana/alloy` 이미지만 쓰고, 운영 서버가 단일 호스트라는 전제에서 이 권한을 감수합니다. 더 줄이려면 소켓 대신 `/var/lib/docker/containers`를 읽기 전용으로 tail 하는 방식이 있으나, 컨테이너 이름 라벨이 사라져 보류했습니다.
+
+**보관 기간:** Grafana Cloud 무료 티어는 로그를 14일 보관합니다. 이 로그(앱 stdout·Nginx 접근 로그)는 장애 원인 추적용 **운영 로그**로 보며, 14일 보관을 수용합니다. Nginx 접근 로그의 IP·User-Agent도 14일 뒤 Cloud에서 자동 삭제됩니다. `LOG-01`(로그 6개월 보관 후 파기)은 DB에 남기는 **이용 이벤트**(앱 접속·기사 열람·노선 완주, `.claude/spec/features/common.md` 참고)를 가리키며, 이번 인프라 로그와는 별개입니다.
+
+**토큰 발급·교체:** Grafana Cloud의 Access Policy 토큰 하나에 `logs:write`·`logs:read`·`metrics:write` 범위를 주면 로그·메트릭에 모두 쓸 수 있습니다(사용자 ID만 로그·메트릭이 다름: `LOKI_USER`는 Loki 인스턴스 ID, `PROM_REMOTE_WRITE_USER`는 Prometheus 인스턴스 ID). 토큰은 `.env`의 `LOKI_TOKEN`·`PROM_REMOTE_WRITE_TOKEN`에만 두고 저장소에 올리지 않습니다. 교체는 새 토큰을 발급해 `.env`에 넣고 다음 배포로 반영한 뒤, 콘솔에서 옛 토큰을 폐기(revoke)합니다. 데모 때 화면에 노출됐던 토큰은 반드시 폐기합니다.
 
 ### 알림 규칙
 
@@ -242,7 +267,7 @@ GHCR 로그인은 워크플로의 `GITHUB_TOKEN`을 쓰므로 따로 등록하�
 | `FCM_ENABLED` | `true`면 FCM으로 푸시를 보냅니다. 없거나 `false`면 로그만 남깁니다 |
 | `FCM_CREDENTIALS_BASE64` | Firebase 서비스 계정 키 JSON 파일을 base64로 인코딩한 한 줄 (`base64 -w0 키파일.json`) |
 | `JWT_SECRET` | JWT 서명 키. 32바이트 이상 무작위 문자열(예: `openssl rand -base64 48`). 없으면 앱이 시작되지 않고, 바꾸면 발급된 액세스 토큰이 모두 무효가 됨 |
-| `JAVA_OPTS` | `-Xms256m -Xmx768m` (전환 중 앱 두 개가 같이 뜨므로 4GB 서버 기준으로 제한) |
+| `JAVA_OPTS` | `-Xms256m -Xmx768m` (전환 중 앱 두 개가 같이 뜨므로 4GB 서버 기준으로 제한). 컨테이너 상한 `mem_limit: 1200m`은 이 힙에 맞춰 정했습니다 → "앱 컨테이너 메모리 제한" |
 | `DISCORD_ERROR_WEBHOOK_URL` | 서버 에러 채널 디스코드 웹훅 URL. 비우면 알림 끔 |
 | `DISCORD_BATCH_WEBHOOK_URL` | 배치·운영 채널 디스코드 웹훅 URL. Prometheus 알림과 백업 실패도 이 채널로 감. 비우면 알림 끔 |
 | `ANTHROPIC_API_KEY` | AI 요약에 쓰는 Claude API 키(운영 전용 키, `sk-ant-`로 시작). 없으면 앱은 뜨지만 요약이 모두 실패함. 키의 만료일을 팀 캘린더에 적어 둠 |
@@ -250,6 +275,12 @@ GHCR 로그인은 워크플로의 `GITHUB_TOKEN`을 쓰므로 따로 등록하�
 | `ADMIN_ALLOWED_ORIGINS` | 어드민 웹 주소(쉼표로 구분, 예: `https://admin.example.com`). 쿠키를 함께 보내므로 정확한 주소만 넣습니다. 없으면 브라우저의 다른 주소에서 어드민 API를 호출할 수 없습니다 |
 | `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | DB 백업을 올릴 전용 S3 버킷과 IAM 키. 하나라도 없으면 서버에만 보관. 리전이 `ap-northeast-2`가 아니면 `BACKUP_S3_REGION`도 넣음 |
 | `GRAFANA_ADMIN_PASSWORD` | Grafana `admin` 비밀번호. 없으면 Grafana를 띄우지 않음. Grafana를 처음 띄울 때만 적용되므로 이후 변경은 Grafana 화면에서 함 |
+| `LOKI_URL` | Grafana Cloud Loki 베이스 URL(경로 없이, 예 `https://logs-prod-0xx.grafana.net`). Alloy가 로그를 보내고 Grafana가 로그를 조회하는 데 씀. `LOKI_TOKEN`이 있어야 Alloy를 띄움 |
+| `LOKI_USER` | Grafana Cloud Loki 인스턴스 ID(숫자) |
+| `LOKI_TOKEN` | Grafana Cloud Access Policy 토큰(`logs:write`+`logs:read`). 없으면 Alloy(로그·메트릭 수집기)를 띄우지 않음. 저장소에 올리지 않음 |
+| `PROM_REMOTE_WRITE_URL` | Grafana Cloud Prometheus remote_write URL(예: `https://prometheus-prod-xx-...grafana.net/api/prom/push`). Alloy가 로컬 Prometheus 메트릭을 전달하는 데 씀 |
+| `PROM_REMOTE_WRITE_USER` | Grafana Cloud Prometheus 인스턴스 ID(숫자) |
+| `PROM_REMOTE_WRITE_TOKEN` | Grafana Cloud Access Policy 토큰(`metrics:write`). `LOKI_TOKEN`과 같은 범위의 토큰 하나로 겸용 가능. 저장소에 올리지 않음 |
 
 ## 서버를 새로 만들 때만
 

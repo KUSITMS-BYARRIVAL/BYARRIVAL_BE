@@ -29,7 +29,7 @@ for ((i = 1; i <= 90; i++)); do
 done
 [[ "${ready:-}" == 1 ]] || { "${COMPOSE[@]}" logs --tail 50 app; exit 1; }
 
-echo "가상 데이터 입력 (회원 $USERS명)"
+echo "가상 데이터 입력 (회원 ${USERS}명)"
 "${COMPOSE[@]}" exec -T postgres psql -X -q -U byarrival -d byarrival -v ON_ERROR_STOP=1 \
   -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
 seed_output="$("${COMPOSE[@]}" exec -T postgres psql -X -q -U byarrival -d byarrival -v ON_ERROR_STOP=1 -v users="$USERS" < seed.sql)"
