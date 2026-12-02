@@ -1,5 +1,6 @@
 package com.byarrival.domain.metric.service;
 
+import com.byarrival.domain.metric.client.PostHogQueryClient;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashSet;
@@ -20,8 +21,8 @@ final class HogQl {
     /** 고유 사용자. 로그인 전후 기록을 PostHog가 한 사람으로 합친 ID다 */
     static final String PERSON = "toString(person_id)";
 
-    /** 조회 결과 행 상한. 지정하지 않으면 PostHog가 100행만 돌려준다 */
-    static final int MAX_ROWS = 50_000;
+    /** 조회 결과 행 상한. 지정하지 않으면 PostHog가 100행만 돌려준다. 이만큼 오면 클라이언트가 실패시킨다 */
+    static final int MAX_ROWS = PostHogQueryClient.MAX_ROWS;
 
     private HogQl() {
     }
