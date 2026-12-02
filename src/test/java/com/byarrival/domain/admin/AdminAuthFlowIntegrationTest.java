@@ -1,6 +1,7 @@
 package com.byarrival.domain.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -29,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,7 +73,9 @@ class AdminAuthFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         email = "ops-" + UUID.randomUUID() + "@example.com";
-        jdbcTemplate.update("INSERT INTO admin_account (email, password_hash) VALUES (?, ?)", email, PASSWORD_HASH);
+        jdbcTemplate.update(
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '운영자')",
+            email, PASSWORD_HASH);
     }
 
     @Test
@@ -79,6 +83,7 @@ class AdminAuthFlowIntegrationTest {
         MvcResult result = login(email, PASSWORD)
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.email").value(email))
+            .andExpect(jsonPath("$.data.name").value("운영자"))
             .andExpect(jsonPath("$.data.role").value("OPERATOR"))
             .andExpect(jsonPath("$.data.token").doesNotExist())
             .andReturn();
@@ -95,7 +100,34 @@ class AdminAuthFlowIntegrationTest {
 
         mockMvc.perform(get(ME).cookie(cookie))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.email").value(email));
+            .andExpect(jsonPath("$.data.email").value(email))
+            .andExpect(jsonPath("$.data.name").value("운영자"));
+    }
+
+    @Test
+    void 이름_없이_등록한_어드민은_admin_뒤에_다음_번호가_붙는다() throws Exception {
+        String first = insertWithoutName();
+        String second = insertWithoutName();
+
+        assertThat(first).matches("admin\\d+");
+        assertThat(second).matches("admin\\d+");
+        assertThat(number(second)).isGreaterThan(number(first));
+
+        String email = "auto-" + UUID.randomUUID() + "@example.com";
+        jdbcTemplate.update("INSERT INTO admin_account (email, password_hash) VALUES (?, ?)", email, PASSWORD_HASH);
+        String name = jdbcTemplate.queryForObject("SELECT name FROM admin_account WHERE email = ?", String.class,
+            email);
+        mockMvc.perform(get(ME).cookie(loginCookie(email)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.name").value(name));
+    }
+
+    @Test
+    void 이름을_빈칸으로_등록할_수_없다() {
+        assertThatThrownBy(() -> jdbcTemplate.update(
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '  ')",
+            "blank-name-" + UUID.randomUUID() + "@example.com", PASSWORD_HASH))
+            .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
@@ -296,5 +328,15 @@ class AdminAuthFlowIntegrationTest {
     private String appToken() {
         Long userId = userRepository.save(User.signUp(SocialProvider.KAKAO, UUID.randomUUID().toString())).getId();
         return tokenService.issue(userId).accessToken();
+    }
+
+    private String insertWithoutName() {
+        return jdbcTemplate.queryForObject(
+            "INSERT INTO admin_account (email, password_hash) VALUES (?, ?) RETURNING name", String.class,
+            "auto-" + UUID.randomUUID() + "@example.com", PASSWORD_HASH);
+    }
+
+    private static long number(String adminName) {
+        return Long.parseLong(adminName.substring("admin".length()));
     }
 }

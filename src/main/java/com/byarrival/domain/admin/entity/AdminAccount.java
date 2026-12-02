@@ -31,6 +31,10 @@ public class AdminAccount extends BaseEntity {
     @Column(nullable = false, length = 254)
     private String email;
 
+    /** 어드민 화면에 보여 줄 운영자 이름 */
+    @Column(nullable = false, length = 30)
+    private String name;
+
     @Column(nullable = false, length = 100)
     private String passwordHash;
 

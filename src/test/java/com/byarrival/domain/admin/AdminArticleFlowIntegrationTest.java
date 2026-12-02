@@ -60,7 +60,9 @@ class AdminArticleFlowIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         email = "ops-" + UUID.randomUUID() + "@example.com";
-        jdbcTemplate.update("INSERT INTO admin_account (email, password_hash) VALUES (?, ?)", email, PASSWORD_HASH);
+        jdbcTemplate.update(
+            "INSERT INTO admin_account (email, password_hash, name) VALUES (?, ?, '운영자')",
+            email, PASSWORD_HASH);
         String setCookie = mockMvc.perform(post("/api/admin/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
@@ -182,6 +184,36 @@ class AdminArticleFlowIntegrationTest {
             .andExpect(jsonPath("$.data.quiz.choices.length()").value(3))
             .andExpect(jsonPath("$.data.quiz.answerSeq").value(1))
             .andExpect(jsonPath("$.data.steps.quiz").value("SUCCESS"));
+    }
+
+    @Test
+    void 상세는_수집_요약_퀴즈_노출_단계별_시각을_돌려준다() throws Exception {
+        Long article = readyArticle("시각 기사", true);
+        jdbcTemplate.update("UPDATE article SET created_at = ?, summarized_at = ?, exposed_at = ? WHERE id = ?",
+            SERVICE_DATE.minusDays(1).atTime(23, 46), SERVICE_DATE.minusDays(1).atTime(23, 50),
+            SERVICE_DATE.minusDays(1).atTime(23, 55), article);
+        jdbcTemplate.update("UPDATE quiz SET created_at = ? WHERE article_id = ?",
+            SERVICE_DATE.minusDays(1).atTime(23, 52), article);
+        String day = SERVICE_DATE.minusDays(1).toString();
+
+        mockMvc.perform(get(ARTICLES + "/" + article).cookie(cookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.stepTimes.collectedAt").value(day + "T23:46:00"))
+            .andExpect(jsonPath("$.data.stepTimes.summarizedAt").value(day + "T23:50:00"))
+            .andExpect(jsonPath("$.data.stepTimes.quizCreatedAt").value(day + "T23:52:00"))
+            .andExpect(jsonPath("$.data.stepTimes.exposedAt").value(day + "T23:55:00"));
+    }
+
+    @Test
+    void 아직_거치지_않았거나_기록_전에_처리된_단계의_시각은_비어_있다() throws Exception {
+        Long article = cleanedArticle("수집만 된 기사");
+
+        mockMvc.perform(get(ARTICLES + "/" + article).cookie(cookie))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.stepTimes.collectedAt").isNotEmpty())
+            .andExpect(jsonPath("$.data.stepTimes.summarizedAt").isEmpty())
+            .andExpect(jsonPath("$.data.stepTimes.quizCreatedAt").isEmpty())
+            .andExpect(jsonPath("$.data.stepTimes.exposedAt").isEmpty());
     }
 
     @Test

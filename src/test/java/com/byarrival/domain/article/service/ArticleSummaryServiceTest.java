@@ -108,6 +108,9 @@ class ArticleSummaryServiceTest {
             .containsExactly("첫째 문장입니다.", "둘째 문장입니다.", "셋째 문장입니다.");
         assertThat(saved.getSummaryOneLine()).isEqualTo("한 줄 요약입니다.");
         assertThat(saved.getSummaryKeywords()).containsExactly("기준금리", "한국은행", "물가");
+        // 어드민 처리 이력에 쓸 요약 시각과 노출(추천 후보가 된) 시각을 남긴다
+        assertThat(saved.getSummarizedAt()).isNotNull();
+        assertThat(saved.getExposedAt()).isEqualTo(saved.getSummarizedAt());
     }
 
     @Test

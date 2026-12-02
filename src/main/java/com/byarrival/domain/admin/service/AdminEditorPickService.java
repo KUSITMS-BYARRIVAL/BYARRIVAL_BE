@@ -181,7 +181,8 @@ public class AdminEditorPickService {
                 article.getTitle(), article.getPressName(), categoryNames.get(article.getCategoryId()),
                 article.getServiceDate(), articleAvailable, article.linkUrl());
         return new Item(pick.getId(), order, pick.getHook(), status, pick.isHidden(), pick.getServiceDate(),
-            articleResponse, adminEmails.get(pick.getCreatedByAdminId()), pick.getEditedAt(),
+            articleResponse, pick.getCreatedByAdminId() == null, adminEmails.get(pick.getCreatedByAdminId()),
+            pick.getEditedAt(),
             adminEmails.get(pick.getEditedByAdminId()));
     }
 
