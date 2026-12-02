@@ -37,4 +37,11 @@ public record ApiResponse<T>(
     public static <T> ApiResponse<T> failWithData(ErrorCode errorCode, T data) {
         return new ApiResponse<>(false, errorCode.name(), errorCode.getMessage(), data);
     }
+
+    /**
+     * data가 null이면 응답에서 빠진다(@JsonInclude NON_NULL).
+     */
+    public static <T> ApiResponse<T> failWithData(ErrorCode errorCode, String message, T data) {
+        return new ApiResponse<>(false, errorCode.name(), message, data);
+    }
 }
