@@ -109,7 +109,21 @@ public final class AdminArticleResponses {
                          String categoryName, ArticleDifficulty difficulty, String originalUrl, String sourceUrl,
                          LocalDateTime publishedAt, LocalDateTime collectedAt, LocalDate serviceDate,
                          String summaryOneLine, List<String> summary, List<String> keywords, Integer readingMinutes,
-                         long viewCount, long readCount, Steps steps, Quiz quiz, List<History> histories) {
+                         long viewCount, long readCount, Steps steps, StepTimes stepTimes, Quiz quiz,
+                         List<History> histories) {
+    }
+
+    /**
+     * 처리 이력의 단계별 시각(ARTICLE-07). 아직 거치지 않았거나 기록하기 전에 처리된 단계는 null이다.
+     *
+     * @param collectedAt    수집 시각
+     * @param summarizedAt   AI 요약을 저장한 시각. 재생성하면 새 시각
+     * @param quizCreatedAt  지금 쓰는 퀴즈를 만든 시각
+     * @param exposedAt      처음 추천 후보(노출 대상)가 된 시각. 앱에는 그 서비스일 04:00부터 보인다
+     */
+    @Schema(name = "AdminArticleStepTimes")
+    public record StepTimes(LocalDateTime collectedAt, LocalDateTime summarizedAt, LocalDateTime quizCreatedAt,
+                            LocalDateTime exposedAt) {
     }
 
     @Schema(name = "AdminArticleQuiz")

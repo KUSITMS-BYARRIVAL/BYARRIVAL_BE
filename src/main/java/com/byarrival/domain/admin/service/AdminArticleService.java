@@ -11,6 +11,7 @@ import com.byarrival.domain.admin.dto.response.AdminArticleResponses.History;
 import com.byarrival.domain.admin.dto.response.AdminArticleResponses.Item;
 import com.byarrival.domain.admin.dto.response.AdminArticleResponses.Page;
 import com.byarrival.domain.admin.dto.response.AdminArticleResponses.Quiz;
+import com.byarrival.domain.admin.dto.response.AdminArticleResponses.StepTimes;
 import com.byarrival.domain.admin.dto.response.AdminArticleResponses.Steps;
 import com.byarrival.domain.admin.dto.response.AdminArticleResponses.TabCounts;
 import com.byarrival.domain.admin.dto.response.AdminArticleResponses.VisibilityResult;
@@ -33,6 +34,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -98,13 +100,16 @@ public class AdminArticleService {
             article.getSummarySentence3()).filter(Objects::nonNull).toList();
         Integer readingMinutes = article.getReadingMinutes() == null ? null
             : article.getReadingMinutes().setScale(0, RoundingMode.CEILING).intValue();
-        Quiz quiz = repository.findActiveQuiz(articleId).map(this::toQuiz).orElse(null);
+        Optional<QuizRow> quizRow = repository.findActiveQuiz(articleId);
+        Quiz quiz = quizRow.map(this::toQuiz).orElse(null);
+        StepTimes stepTimes = new StepTimes(row.collectedAt(), article.getSummarizedAt(),
+            quizRow.map(QuizRow::createdAt).orElse(null), article.getExposedAt());
         List<History> histories = repository.findHistory(articleId).stream().map(History::from).toList();
         return new Detail(row.id(), row.state(), row.title(), row.pressName(), row.categoryId(), row.categoryName(),
             row.difficulty(), article.getOriginalUrl(), article.getSourceUrl(), article.getPublishedAt(),
             row.collectedAt(), article.getServiceDate(), article.getSummaryOneLine(), summary,
             article.getSummaryKeywords() == null ? List.of() : article.getSummaryKeywords(), readingMinutes,
-            row.viewCount(), row.readCount(), Steps.from(row), quiz, histories);
+            row.viewCount(), row.readCount(), Steps.from(row), stepTimes, quiz, histories);
     }
 
     /**

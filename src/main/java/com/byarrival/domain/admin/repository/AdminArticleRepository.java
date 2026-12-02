@@ -92,10 +92,11 @@ public class AdminArticleRepository {
     }
 
     public Optional<QuizRow> findActiveQuiz(Long articleId) {
-        String sql = "SELECT question, choices::text AS choices, answer_seq, explanation FROM quiz "
+        String sql = "SELECT question, choices::text AS choices, answer_seq, explanation, created_at FROM quiz "
             + "WHERE article_id = :id AND status = 'ACTIVE' ORDER BY id DESC LIMIT 1";
         return jdbcTemplate.query(sql, Map.of("id", articleId), (rs, rowNum) -> new QuizRow(rs.getString("question"),
-            rs.getString("choices"), rs.getInt("answer_seq"), rs.getString("explanation"))).stream().findFirst();
+            rs.getString("choices"), rs.getInt("answer_seq"), rs.getString("explanation"),
+            rs.getObject("created_at", LocalDateTime.class))).stream().findFirst();
     }
 
     public List<HistoryRow> findHistory(Long articleId) {
@@ -182,7 +183,8 @@ public class AdminArticleRepository {
                              long viewCount, long readCount) {
     }
 
-    public record QuizRow(String question, String choicesJson, int answerSeq, String explanation) {
+    public record QuizRow(String question, String choicesJson, int answerSeq, String explanation,
+                          LocalDateTime createdAt) {
     }
 
     public record HistoryRow(ArticleVisibilityAction action, ArticleHideReason reason, String memo, String adminEmail,
