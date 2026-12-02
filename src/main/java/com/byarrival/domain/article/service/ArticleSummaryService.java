@@ -126,6 +126,25 @@ public class ArticleSummaryService {
      * @return 검증을 통과한 요약. 끝내 실패하면 null
      */
     private ValidatedSummary generateValid(SummaryInput input, ArticleDifficulty difficulty, UsageTally tally) {
+        return generateValid(input, difficulty, tally, null);
+    }
+
+    /**
+     * 로컬 실험(설정별 토큰 비교)용으로 기사 하나를 배치와 같은 경로(검증·재시도)로 요약하고, 쓴 토큰과 실패 사유를 함께 돌려준다.
+     * 저장하지 않는다.
+     */
+    SummaryTrial trial(SummaryInput input, ArticleDifficulty difficulty) {
+        UsageTally tally = new UsageTally();
+        List<String> problems = new ArrayList<>();
+        ValidatedSummary summary = generateValid(input, difficulty, tally, problems);
+        return new SummaryTrial(summary, tally.total(), List.copyOf(problems));
+    }
+
+    /**
+     * @param problemLog 시도마다 실패 사유를 남길 목록. 실험에서만 넘기고 배치는 null이다
+     */
+    private ValidatedSummary generateValid(SummaryInput input, ArticleDifficulty difficulty, UsageTally tally,
+        List<String> problemLog) {
         ArticleSummaryOutput previous = null;
         String problems = null;
         boolean repair = false;
@@ -161,6 +180,7 @@ public class ArticleSummaryService {
                 }
                 log.info("[AI 요약 시도 실패] articleId={} attempt={}/{} mode={} 호출 실패 code={} reason={}",
                     input.articleId(), attempt, attempts, mode, e.getErrorCode(), oneLine(e.getMessage()));
+                record(problemLog, mode, "호출 실패 " + e.getErrorCode() + " " + e.getMessage());
                 continue;
             } catch (BusinessException e) {
                 // 잘렸거나 쓸 수 없는 응답은 비용이 나갔으므로 쓴 토큰을 넣고, 응답을 받지 못한 호출은 호출 수만 센다
@@ -169,6 +189,7 @@ public class ArticleSummaryService {
                 log.info("[AI 요약 시도 실패] articleId={} attempt={}/{} mode={} 호출 실패 code={} outputTokens={} reason={}",
                     input.articleId(), attempt, attempts, mode, e.getErrorCode(), failedUsage.outputTokens(),
                     oneLine(e.getMessage()));
+                record(problemLog, mode, "호출 실패 " + e.getErrorCode() + " " + e.getMessage());
                 lastError = e;
                 // 수선 호출이 잘렸으면 이전 답은 그대로 두고 다시 수선한다. 처음부터 다시 쓰는 것보다 싸다
                 if (!"repair".equals(mode)) {
@@ -189,6 +210,7 @@ public class ArticleSummaryService {
                     input.articleId(), attempt, attempts, mode, usage.inputTokens(), usage.cacheReadTokens(),
                     usage.outputTokens(),
                     oneLine(e.getMessage()));
+                record(problemLog, mode, e.getMessage());
                 lastError = e;
                 boolean repaired = "repair".equals(mode);
                 failedRepairsInRow = repaired ? failedRepairsInRow + 1 : 0;
@@ -210,12 +232,25 @@ public class ArticleSummaryService {
         return null;
     }
 
+    private static void record(List<String> problemLog, String mode, String reason) {
+        if (problemLog != null) {
+            problemLog.add(mode + ": " + oneLine(reason));
+        }
+    }
+
     // \r이 남으면 터미널에서 줄 앞부분을 덮어쓰므로 \r\n, \r, \n을 모두 구분자로 바꾼다
     private static String oneLine(String message) {
         return message == null ? "" : message.replaceAll("\\R", " | ");
     }
 
     public record SummaryTarget(Long articleId, ArticleDifficulty difficulty) {
+    }
+
+    /**
+     * @param summary  검증을 통과한 요약. 끝내 실패했으면 null
+     * @param problems 시도마다 실패한 사유("모드: 사유"). 통과하기 전까지의 실패만 담긴다
+     */
+    record SummaryTrial(ValidatedSummary summary, UsageTotal usage, List<String> problems) {
     }
 
     /**

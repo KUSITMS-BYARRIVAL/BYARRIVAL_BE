@@ -13,6 +13,7 @@ import com.anthropic.models.messages.StructuredMessage;
 import com.anthropic.models.messages.StructuredMessageCreateParams;
 import com.anthropic.models.messages.StructuredOutputConfig;
 import com.anthropic.models.messages.TextBlockParam;
+import com.anthropic.models.messages.ThinkingConfigDisabled;
 import com.anthropic.models.messages.Usage;
 import com.byarrival.common.exception.BusinessException;
 import com.byarrival.domain.ai.exception.AiErrorCode;
@@ -38,11 +39,16 @@ public class ClaudeClient {
     private final MeterRegistry meterRegistry;
 
     public <T> ClaudeResult<T> generate(ClaudeRequest request, Class<T> outputType) {
-        StructuredMessageCreateParams<T> params = MessageCreateParams.builder()
+        MessageCreateParams.Builder builder = MessageCreateParams.builder()
             .model(request.model())
             .maxTokens(request.maxTokens())
             .systemOfTextBlockParams(List.of(cachedSystemPrompt(request.systemPrompt())))
-            .addUserMessage(request.userMessage())
+            .addUserMessage(request.userMessage());
+        // ADAPTIVE는 생각 설정을 보내지 않는다. 지금까지와 요청이 같아 캐시도 그대로 쓴다
+        if (request.thinking() == ClaudeThinking.DISABLED) {
+            builder.thinking(ThinkingConfigDisabled.builder().build());
+        }
+        StructuredMessageCreateParams<T> params = builder
             .outputConfig(new StructuredOutputConfig.Builder<T>()
                 .format(outputType)
                 .effort(request.effort())
@@ -155,13 +161,24 @@ public class ClaudeClient {
      * @param effort       생각 깊이와 토큰 사용량
      * @param systemPrompt 고정 지시문
      * @param userMessage  호출마다 바뀌는 입력
+     * @param thinking     생각 설정. 기본은 ADAPTIVE(모델 기본값)
      */
     public record ClaudeRequest(
         String model,
         long maxTokens,
         OutputConfig.Effort effort,
         String systemPrompt,
-        String userMessage
+        String userMessage,
+        ClaudeThinking thinking
     ) {
+
+        public ClaudeRequest {
+            thinking = thinking == null ? ClaudeThinking.ADAPTIVE : thinking;
+        }
+
+        public ClaudeRequest(String model, long maxTokens, OutputConfig.Effort effort, String systemPrompt,
+            String userMessage) {
+            this(model, maxTokens, effort, systemPrompt, userMessage, ClaudeThinking.ADAPTIVE);
+        }
     }
 }

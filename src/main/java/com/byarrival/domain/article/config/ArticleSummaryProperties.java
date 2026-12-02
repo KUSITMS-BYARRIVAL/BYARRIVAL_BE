@@ -1,5 +1,6 @@
 package com.byarrival.domain.article.config;
 
+import com.byarrival.domain.ai.service.ClaudeThinking;
 import com.anthropic.models.messages.OutputConfig;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -13,6 +14,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param repairEffort 형식만 어긴 답을 본문 없이 고칠 때의 생각 깊이. 글자 수·어미만 고치면 되므로 깊게 생각하지 않아도 된다
  * @param concurrency 동시에 요약하는 기사 수
  * @param maxRetries  검증에 실패했을 때 어긴 규칙을 알려 주고 다시 요청하는 횟수. 최초 호출 이후 최대 3회(AI-05)
+ * @param thinking    첫 시도와 본문을 다시 보내는 재작성의 생각 설정. adaptive(기본, 모델 기본값)·disabled
+ * @param repairThinking 형식만 고치는 수선의 생각 설정. adaptive(기본)·disabled
  */
 @ConfigurationProperties(prefix = "ai.summary")
 public record ArticleSummaryProperties(
@@ -22,7 +25,9 @@ public record ArticleSummaryProperties(
     String regenerateEffort,
     String repairEffort,
     int concurrency,
-    int maxRetries
+    int maxRetries,
+    String thinking,
+    String repairThinking
 ) {
 
     public ArticleSummaryProperties {
@@ -59,5 +64,13 @@ public record ArticleSummaryProperties(
 
     public OutputConfig.Effort outputRepairEffort() {
         return OutputConfig.Effort.of(repairEffort.toLowerCase());
+    }
+
+    public ClaudeThinking claudeThinking() {
+        return ClaudeThinking.from(thinking);
+    }
+
+    public ClaudeThinking claudeRepairThinking() {
+        return ClaudeThinking.from(repairThinking);
     }
 }

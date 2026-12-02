@@ -157,6 +157,10 @@ ai:
     repair-effort: low
     concurrency: 8
     max-retries: 3
+    # 생각 설정. adaptive(모델 기본값, 생각 켬)·disabled(생각 끔). Haiku 5.5는 effort high 이하에서만 끌 수 있다.
+    # 2026-12-01 서비스일 배치에서 요약 호출 한 번의 출력이 평균 약 1,450토큰(대부분 생각 토큰)이라 끄는 효과를 로컬 실험 API로 비교한다
+    thinking: adaptive
+    repair-thinking: adaptive
   difficulty:
     # 카테고리 하나(최대 20건)를 한 번에 판정한다. 상대 비교라 생각을 깊게 하지 않아도 된다
     model: claude-haiku-5-5

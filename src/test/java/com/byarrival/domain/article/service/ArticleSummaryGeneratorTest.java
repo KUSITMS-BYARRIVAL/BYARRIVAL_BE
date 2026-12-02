@@ -40,7 +40,7 @@ class ArticleSummaryGeneratorTest {
     void 첫_시도_본문과_함께_다시_쓰기_수선은_각각_설정한_생각_깊이로_호출한다() {
         ClaudeClient claudeClient = mock(ClaudeClient.class);
         ArticleSummaryGenerator generator = new ArticleSummaryGenerator(claudeClient,
-            new ArticleSummaryProperties("claude-haiku-5-5", 4000, "low", "medium", "low", 8, 3));
+            new ArticleSummaryProperties("claude-haiku-5-5", 4000, "low", "medium", "low", 8, 3, null, null));
         ArticleSummaryOutput previous = new ArticleSummaryOutput("제목", ArticleDifficulty.EASY, "한 줄 요약입니다.",
             List.of("첫째.", "둘째.", "셋째."), List.of("근거 하나", "근거 둘", "근거 셋"), List.of("가", "나", "다"));
 

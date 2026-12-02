@@ -33,7 +33,8 @@ public class ArticleSummaryGenerator {
 
     public ClaudeResult<ArticleSummaryOutput> generate(String title, String content, ArticleDifficulty difficulty) {
         ClaudeRequest request = new ClaudeRequest(properties.model(), properties.maxTokens(),
-            properties.outputEffort(), systemPrompt, userMessage(title, content, difficulty));
+            properties.outputEffort(), systemPrompt, userMessage(title, content, difficulty),
+            properties.claudeThinking());
         return claudeClient.generate(request, ArticleSummaryOutput.class);
     }
 
@@ -44,7 +45,7 @@ public class ArticleSummaryGenerator {
         ArticleSummaryOutput previous, String problems) {
         String message = userMessage(title, content, difficulty) + "\n\n" + feedback(previous, problems);
         ClaudeRequest request = new ClaudeRequest(properties.model(), properties.maxTokens(),
-            properties.outputRegenerateEffort(), systemPrompt, message);
+            properties.outputRegenerateEffort(), systemPrompt, message, properties.claudeThinking());
         return claudeClient.generate(request, ArticleSummaryOutput.class);
     }
 
@@ -55,7 +56,8 @@ public class ArticleSummaryGenerator {
     public ClaudeResult<ArticleSummaryOutput> repair(String title, ArticleDifficulty difficulty,
         ArticleSummaryOutput previous, String problems) {
         ClaudeRequest request = new ClaudeRequest(properties.model(), properties.maxTokens(),
-            properties.outputRepairEffort(), systemPrompt, repairMessage(title, difficulty, previous, problems));
+            properties.outputRepairEffort(), systemPrompt, repairMessage(title, difficulty, previous, problems),
+            properties.claudeRepairThinking());
         return claudeClient.generate(request, ArticleSummaryOutput.class);
     }
 

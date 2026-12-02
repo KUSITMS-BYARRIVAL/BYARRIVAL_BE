@@ -75,6 +75,27 @@ class ClaudeClientTest {
         OutputConfig outputConfig = params.outputConfig().orElseThrow();
         assertThat(outputConfig.effort()).contains(OutputConfig.Effort.LOW);
         assertThat(outputConfig.format()).isPresent();
+        // 기본(ADAPTIVE)은 생각 설정을 보내지 않아 지금까지와 같은 요청이다
+        assertThat(params.thinking()).isEmpty();
+    }
+
+    @Test
+    void 생각을_끄면_요청에_disabled를_담는다() {
+        respond("end_turn", "{\"title\":\"제목\",\"summary\":[\"하나\",\"둘\",\"셋\"]}");
+        ClaudeRequest disabled = new ClaudeRequest("claude-haiku-5-5", 4000, OutputConfig.Effort.LOW, "시스템 지시",
+            "<title>제목</title>", ClaudeThinking.DISABLED);
+
+        claudeClient.generate(disabled, Sample.class);
+
+        assertThat(sentParams.get().thinking().orElseThrow().isDisabled()).isTrue();
+    }
+
+    @Test
+    void 생각_설정_값을_읽고_비어_있으면_ADAPTIVE다() {
+        assertThat(ClaudeThinking.from(null)).isEqualTo(ClaudeThinking.ADAPTIVE);
+        assertThat(ClaudeThinking.from(" ")).isEqualTo(ClaudeThinking.ADAPTIVE);
+        assertThat(ClaudeThinking.from("disabled")).isEqualTo(ClaudeThinking.DISABLED);
+        assertThatThrownBy(() -> ClaudeThinking.from("off")).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

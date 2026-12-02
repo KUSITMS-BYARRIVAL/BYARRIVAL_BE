@@ -328,6 +328,26 @@ class ArticleSummaryServiceTest {
             .isEqualTo(ArticleDifficulty.EASY);
     }
 
+    @Test
+    void 실험용_요약은_저장하지_않고_쓴_토큰과_시도마다_실패한_사유를_돌려준다() {
+        Article article = cleanedArticle("trial", "실험 기사");
+        ArticleSummaryOutput tooLong = tooLong("가");
+        given(generator.generate("실험 기사", BODY, ArticleDifficulty.EASY)).willReturn(result(tooLong));
+        given(generator.repair(eq("실험 기사"), eq(ArticleDifficulty.EASY), eq(tooLong), anyString()))
+            .willReturn(result(output("실험 기사", ArticleDifficulty.EASY)));
+
+        ArticleSummaryService.SummaryTrial trial = articleSummaryService.trial(
+            new ArticleSummaryStore.SummaryInput(article.getId(), "실험 기사", BODY), ArticleDifficulty.EASY);
+
+        assertThat(trial.summary()).isNotNull();
+        assertThat(trial.usage().calls()).isEqualTo(2);
+        assertThat(trial.usage().tokens().outputTokens()).isEqualTo(400);
+        assertThat(trial.problems()).singleElement().asString().startsWith("full: ");
+        // 실험은 저장하지 않으므로 요약 전 상태 그대로다
+        assertThat(articleRepository.findById(article.getId()).orElseThrow().getProcessStatus())
+            .isEqualTo(ArticleProcessStatus.CLEANED);
+    }
+
     private Article cleanedArticle(String key, String title) {
         Article article = Article.collected()
             .feedId(feedId)
