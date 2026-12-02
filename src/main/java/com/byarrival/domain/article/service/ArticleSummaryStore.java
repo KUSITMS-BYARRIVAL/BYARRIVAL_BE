@@ -8,7 +8,9 @@ import com.byarrival.domain.article.repository.ArticleContentRepository;
 import com.byarrival.domain.article.repository.ArticleRepository;
 import com.byarrival.domain.article.service.ArticleSummaryValidator.ValidatedSummary;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +27,7 @@ public class ArticleSummaryStore {
 
     private final ArticleRepository articleRepository;
     private final ArticleContentRepository articleContentRepository;
+    private final Clock clock;
 
     /**
      * 정제가 끝났고 아직 요약하지 않은 기사만 읽는다. 이미 요약한 기사는 다시 호출하지 않는다.
@@ -67,7 +70,8 @@ public class ArticleSummaryStore {
         if (article == null || article.getProcessStatus() != ArticleProcessStatus.CLEANED) {
             return false;
         }
-        article.markSummarized(difficulty, summary.oneLine(), summary.sentences(), summary.keywords());
+        article.markSummarized(difficulty, summary.oneLine(), summary.sentences(), summary.keywords(),
+            LocalDateTime.now(clock));
         articleContentRepository.deleteById(articleId);
         return true;
     }
@@ -119,7 +123,8 @@ public class ArticleSummaryStore {
         if (sourceUrl != null && (article.getSourceUrl() == null || article.getReadingMinutes() == null)) {
             article.markCleaned(sourceUrl, readingMinutes);
         }
-        article.markSummarized(difficulty, summary.oneLine(), summary.sentences(), summary.keywords());
+        article.markSummarized(difficulty, summary.oneLine(), summary.sentences(), summary.keywords(),
+            LocalDateTime.now(clock));
         if (articleContentRepository.existsById(articleId)) {
             articleContentRepository.deleteById(articleId);
         }

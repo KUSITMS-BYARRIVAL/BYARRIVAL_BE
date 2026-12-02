@@ -109,6 +109,12 @@ public class Article extends BaseEntity {
     // 같은 사건으로 묶여 추천에서 뺀 기사면, 남긴 기사(같은 사건 대표)의 ID
     private Long duplicateOfArticleId;
 
+    // 검증을 통과한 AI 요약을 저장한 시각. 재생성하면 새 시각으로 바뀐다(ARTICLE-07 처리 이력)
+    private LocalDateTime summarizedAt;
+
+    // 처음 추천 후보(노출 대상)가 된 시각(ARTICLE-07 처리 이력)
+    private LocalDateTime exposedAt;
+
     @Builder(builderMethodName = "collected")
     private Article(Long feedId, Long categoryId, String guid, String originalUrl, String title, String pressName,
         String rssCategory, LocalDateTime publishedAt, String rawContent, LocalDate serviceDate) {
@@ -135,7 +141,7 @@ public class Article extends BaseEntity {
      * 검증을 통과한 한 줄 요약·3문장 요약·핵심 키워드와 요약에 쓴 난이도를 저장한다(AI-02).
      */
     public void markSummarized(ArticleDifficulty difficulty, String oneLine, List<String> summary,
-        List<String> keywords) {
+        List<String> keywords, LocalDateTime now) {
         this.difficulty = difficulty;
         this.summaryOneLine = oneLine;
         this.summaryKeywords = List.copyOf(keywords);
@@ -143,7 +149,8 @@ public class Article extends BaseEntity {
         this.summarySentence2 = summary.get(1);
         this.summarySentence3 = summary.get(2);
         this.processStatus = ArticleProcessStatus.SUMMARIZED;
-        markReadyIfComplete();
+        this.summarizedAt = now;
+        markReadyIfComplete(now);
     }
 
     /**
@@ -163,10 +170,13 @@ public class Article extends BaseEntity {
 
     // 카테고리가 매핑되고 읽기시간까지 계산된 기사만 추천 후보가 된다(RSS-08).
     // 같은 사건으로 뺀 기사는 요약을 다시 만들어도(ARTICLE-06) 추천 후보로 되돌리지 않는다
-    private void markReadyIfComplete() {
+    private void markReadyIfComplete(LocalDateTime now) {
         if (categoryId != null && readingMinutes != null) {
             this.processStatus = ArticleProcessStatus.READY;
             this.recommendable = duplicateOfArticleId == null;
+            if (recommendable && exposedAt == null) {
+                this.exposedAt = now;
+            }
         }
     }
 }
