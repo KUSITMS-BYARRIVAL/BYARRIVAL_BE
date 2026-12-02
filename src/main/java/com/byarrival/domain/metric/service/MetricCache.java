@@ -19,14 +19,20 @@ public class MetricCache {
     /** 기간·조건 조합이 많아도 메모리를 넘치지 않게 하는 상한. 넘으면 만료된 것부터 비운다 */
     static final int MAX_ENTRIES = 500;
 
+    /** 조회를 막는 잠금 수. 키마다 잠금을 만들지 않고 고정 개수를 나눠 써서 메모리가 늘지 않게 한다 */
+    static final int LOCK_STRIPES = 64;
+
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
-    private final Map<String, Object> locks = new ConcurrentHashMap<>();
+    private final Object[] locks = new Object[LOCK_STRIPES];
     private final Clock clock;
     private final Duration ttl;
 
     public MetricCache(Clock clock, MetricProperties properties) {
         this.clock = clock;
         this.ttl = properties.cacheTtl();
+        for (int i = 0; i < LOCK_STRIPES; i++) {
+            locks[i] = new Object();
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -35,8 +41,8 @@ public class MetricCache {
         if (hit != null) {
             return (T) hit.value();
         }
-        Object lock = locks.computeIfAbsent(key, ignored -> new Object());
-        synchronized (lock) {
+        // 같은 키는 늘 같은 잠금을 쓴다. 다른 키가 같은 잠금을 나눠 쓰면 잠시 기다릴 뿐 결과는 같다
+        synchronized (locks[Math.floorMod(key.hashCode(), LOCK_STRIPES)]) {
             hit = fresh(key);
             if (hit != null) {
                 return (T) hit.value();
@@ -64,7 +70,6 @@ public class MetricCache {
         entries.values().removeIf(entry -> !entry.expiresAt().isAfter(now));
         if (entries.size() >= MAX_ENTRIES) {
             entries.clear();
-            locks.clear();
         }
     }
 
