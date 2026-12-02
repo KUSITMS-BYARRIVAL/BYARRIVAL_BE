@@ -238,7 +238,7 @@ SELECT pg_reload_conf();
 | 서버 | 가비아 클라우드 Gen2, Ubuntu 24.04 LTS, 4GB 메모리, swap 2GB |
 | 타임존 | Asia/Seoul |
 | 보안 그룹 인바운드 | 22, 80, 443 (80은 인증서 발급·갱신에 필요, DB·Redis 포트는 열지 않음) |
-| HTTPS 인증서 | Let's Encrypt IP 주소 인증서 (`~/byarrival/certbot/conf`, 자동 갱신) |
+| HTTPS 인증서 | Let's Encrypt 인증서, `api.byarrival.kr`과 서버 IP 함께 (`~/byarrival/certbot/conf`, 자동 갱신) |
 | 배포 폴더 | `~/byarrival` (compose, 스크립트, Nginx 설정은 배포 때 Actions가 복사) |
 | 환경 변수 | `~/byarrival/.env` (서버에만 있음, 권한 600) |
 | 배포 키 | GitHub Actions 전용 키가 `authorized_keys`에 등록됨 |
@@ -313,7 +313,9 @@ docker compose -f docker-compose.prod.yml up -d --wait postgres redis
 
 ## HTTPS 인증서
 
-서버 공인 IP로 Let's Encrypt **IP 주소 인증서**를 받습니다. Let's Encrypt 정책상 IP 주소 인증서는 **6일짜리**(shortlived)만 발급됩니다.
+API 주소는 `https://api.byarrival.kr`입니다. 도메인 `byarrival.kr`은 가비아에서 관리하고, DNS의 `api` A 레코드가 서버 공인 IP를 가리킵니다.
+
+Let's Encrypt 인증서 하나에 **도메인과 서버 공인 IP를 함께** 넣습니다. 이전 버전의 앱은 IP로 API를 부르기 때문에 IP로도 HTTPS 접속이 되어야 합니다. Let's Encrypt 정책상 IP가 들어간 인증서는 **6일짜리**(shortlived)만 발급됩니다.
 
 - `certbot` 컨테이너가 12시간마다 확인해 만료 3일 전에 갱신합니다.
 - `nginx` 컨테이너는 6시간마다 reload해서 갱신된 인증서를 읽습니다.
@@ -321,15 +323,15 @@ docker compose -f docker-compose.prod.yml up -d --wait postgres redis
 
 ### 최초 발급 (서버에서 한 번)
 
-인증서가 없으면 `deploy.sh`가 임시 자체 서명 인증서를 만들어 Nginx를 띄웁니다. 이 상태에서는 브라우저가 경고를 띄우므로, HTTPS 설정이 처음 배포된 직후 실제 인증서를 발급합니다.
+인증서가 없으면 `deploy.sh`가 임시 자체 서명 인증서를 만들어 Nginx를 띄웁니다. 이 상태에서는 브라우저가 경고를 띄우므로, HTTPS 설정이 처음 배포된 직후 실제 인증서를 발급합니다. 도메인은 DNS A 레코드가 서버 IP를 가리킨 뒤에 넣을 수 있습니다(`nslookup api.byarrival.kr`로 확인).
 
 ```bash
 cd ~/byarrival
-./init-cert.sh <서버 공인 IP> --staging   # 시험 발급 (신뢰되지 않는 인증서, 발급 횟수 제한 없음)
-./init-cert.sh <서버 공인 IP>             # 실제 발급
+./init-cert.sh <서버 공인 IP> api.byarrival.kr --staging   # 시험 발급 (신뢰되지 않는 인증서, 발급 횟수 제한 없음)
+./init-cert.sh <서버 공인 IP> api.byarrival.kr             # 실제 발급
 ```
 
-시험 발급이 성공해야 실제 발급을 합니다. 실패하면 보안 그룹의 80 포트와 `http://<서버 IP>/.well-known/acme-challenge/` 접근을 확인합니다.
+도메인을 빼면 IP만 넣은 인증서를 받습니다. 시험 발급이 성공해야 실제 발급을 합니다. 시험 발급은 실제 인증서를 신뢰되지 않는 인증서로 바꾸므로, 이미 운영 중이라면 바로 이어서 실제 발급까지 합니다. 실패하면 보안 그룹의 80 포트와 `http://api.byarrival.kr/.well-known/acme-challenge/` 접근을 확인합니다.
 
 ### 상태 확인
 
@@ -338,9 +340,9 @@ docker compose -f docker-compose.prod.yml logs --tail 50 certbot
 echo | openssl s_client -connect localhost:443 2>/dev/null | openssl x509 -noout -dates   # notAfter가 만료 시각
 ```
 
-### 도메인으로 바꿀 때
+### 인증서에서 IP를 뺄 때
 
-도메인을 서버 IP에 연결한 뒤 `init-cert.sh`의 `--ip-address "$IP"`를 `-d <도메인>`으로 바꿔 발급합니다. 도메인 인증서는 90일짜리라 `--preferred-profile shortlived`와 `renew_before_expiry` 조정은 필요 없습니다.
+출시된 앱이 모두 `https://api.byarrival.kr`을 쓰게 되면 IP를 빼고 도메인만 넣은 인증서로 바꿀 수 있습니다. 도메인 인증서는 90일짜리라 `init-cert.sh`에서 `--ip-address`, `--preferred-profile shortlived`, `renew_before_expiry` 조정을 빼고 발급합니다. 이때 `prometheus/rules/byarrival.yml`의 인증서 만료 경보 기준도 90일 인증서에 맞춰 다시 정합니다.
 
 ## 자주 쓰는 명령 (서버의 `~/byarrival`)
 
