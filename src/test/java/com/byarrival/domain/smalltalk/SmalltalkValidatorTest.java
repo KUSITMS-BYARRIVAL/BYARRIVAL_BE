@@ -54,11 +54,31 @@ class SmalltalkValidatorTest {
 
     @Test
     void 길거나_해요체가_아니거나_제목이_다르면_실패한다() {
-        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput("다른 제목", true, "가".repeat(31) + "다."), SOURCE))
+        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput("다른 제목", true, "가".repeat(41) + "다."), SOURCE))
             .isInstanceOf(BusinessException.class)
             .hasMessageContaining("title을 입력받은 제목과 똑같이")
-            .hasMessageContaining("hook이 33자")
+            .hasMessageContaining("hook이 43자입니다. 30자 이내로 쓰세요.")
             .hasMessageContaining("해요체 질문");
+    }
+
+    @Test
+    void 권장_30자를_넘어도_40자_이내면_통과한다() {
+        String hook = "가".repeat(37) + "요?";
+        assertThat(validator.validate(new SmalltalkOutput(TITLE, true, hook), SOURCE)).isEqualTo(hook);
+    }
+
+    @Test
+    void 사십일_자부터_실패한다() {
+        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput(TITLE, true, "가".repeat(39) + "요?"), SOURCE))
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("hook이 41자");
+    }
+
+    @Test
+    void 상한을_넘겨_부르면_그_길이로_검사한다() {
+        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput(TITLE, true, "가".repeat(29) + "요?"), SOURCE, 30))
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("hook이 31자");
     }
 
     @Test

@@ -1,0 +1,100 @@
+{
+  "info": {
+    "name": "스몰토크 hook 길이 토큰 실험 (local)",
+    "description": "hook 재요청 기준 30자(BEFORE)와 40자(AFTER)를 같은 기사로 비교한다. 순서: 1 → 2 → 3. 자세한 설명은 docs/token-experiment/smalltalk-hook-length.md",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "serviceDate", "value": "2026-12-04" },
+    { "key": "limit", "value": "20" },
+    { "key": "articleIds", "value": "[]" }
+  ],
+  "item": [
+    {
+      "name": "1. 실험 기사 고르기 (AI 호출 없음)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const ids = pm.response.json().data.map(article => article.articleId);",
+              "pm.collectionVariables.set(\"articleIds\", JSON.stringify(ids));",
+              "console.log(\"articleIds\", ids);",
+              "pm.test(\"기사를 골랐다\", () => pm.expect(ids.length).to.be.above(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/test/smalltalk-experiment/articles?serviceDate={{serviceDate}}&limit={{limit}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "test", "smalltalk-experiment", "articles"],
+          "query": [
+            { "key": "serviceDate", "value": "{{serviceDate}}" },
+            { "key": "limit", "value": "{{limit}}" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. BEFORE 실행 (30자 초과면 다시 요청)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const d = pm.response.json().data;",
+              "console.log(`BEFORE 성공 ${d.succeeded} 실패 ${d.failed} 알맞지않음 ${d.unsuitable} | 호출 ${d.calls} 재요청 ${d.retries} 길이재요청 ${d.lengthRetries} | 전체입력 ${d.totalInputTokens} 출력 ${d.tokens.outputTokens} | $${d.estimatedCostUsd}`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"BEFORE\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/test/smalltalk-experiment/run",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "test", "smalltalk-experiment", "run"]
+        }
+      }
+    },
+    {
+      "name": "3. AFTER 실행 (40자 초과만 다시 요청)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const d = pm.response.json().data;",
+              "console.log(`AFTER 성공 ${d.succeeded} 실패 ${d.failed} 알맞지않음 ${d.unsuitable} | 호출 ${d.calls} 재요청 ${d.retries} 길이재요청 ${d.lengthRetries} | 전체입력 ${d.totalInputTokens} 출력 ${d.tokens.outputTokens} | $${d.estimatedCostUsd} | 31~40자 통과 ${d.overRecommended}`);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"AFTER\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/test/smalltalk-experiment/run",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "test", "smalltalk-experiment", "run"]
+        }
+      }
+    }
+  ]
+}

@@ -21,8 +21,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -111,7 +113,8 @@ public class SmalltalkGenerationService {
                 continue;
             }
             try {
-                String hook = generateValid(sourceOf(article, categoryName), tally);
+                String hook = generateValid(sourceOf(article, categoryName), tally,
+                    SmalltalkValidator.MAX_HOOK_LENGTH);
                 if (hook != null) {
                     store.save(article.getId(), serviceDate, hook, LocalDateTime.now(clock));
                     count++;
@@ -132,11 +135,23 @@ public class SmalltalkGenerationService {
     }
 
     /**
+     * 로컬 토큰 실험용. 배치와 같은 재요청 규칙으로 기사 1건의 hook을 만들되 저장하지 않는다.
+     *
+     * @param maxHookLength 이 길이를 넘는 hook만 실패로 본다. 이전 기준과 비교할 때 30을 넘긴다
+     */
+    public HookTrial trial(Article article, String categoryName, int maxHookLength) {
+        Tally tally = new Tally();
+        String hook = generateValid(sourceOf(article, categoryName), tally, maxHookLength);
+        return new HookTrial(hook, tally.unsuitable.get() > 0, tally.calls.get(), tally.tokens.get(),
+            List.copyOf(tally.failures));
+    }
+
+    /**
      * 검증에 실패하면 어긴 규칙을 알려 주고 같은 기사로 최대 maxRetries회 다시 요청한다.
      *
      * @return 검증을 통과한 hook. 끝내 실패했거나 대화 소재로 알맞지 않은 기사면 null
      */
-    private String generateValid(SmalltalkSource source, Tally tally) {
+    private String generateValid(SmalltalkSource source, Tally tally, int maxHookLength) {
         SmalltalkOutput previous = null;
         String problems = null;
         int attempts = properties.maxRetries() + 1;
@@ -150,13 +165,21 @@ public class SmalltalkGenerationService {
                 output = result.output();
             } catch (BusinessException e) {
                 tally.addFailed(e);
+                tally.failures.add("호출 실패: " + oneLine(e.getMessage()));
                 logAttemptFailure(source, attempt, attempts, "호출 실패", e.getMessage());
                 previous = null;
                 problems = null;
                 continue;
             }
             try {
-                return validator.validate(output, source);
+                String hook = validator.validate(output, source, maxHookLength);
+                int length = hook.codePointCount(0, hook.length());
+                if (length > SmalltalkValidator.RECOMMENDED_HOOK_LENGTH) {
+                    // 권장 길이를 넘긴 채 통과한 hook이 화면에서 괜찮은지 나중에 볼 수 있게 남긴다
+                    log.info("[AI 스몰토크] articleId={} hook이 권장 {}자를 넘었지만 통과 length={} hook={}",
+                        source.articleId(), SmalltalkValidator.RECOMMENDED_HOOK_LENGTH, length, hook);
+                }
+                return hook;
             } catch (UnsuitableArticleException e) {
                 // 거절 기준이 너무 엄격한지 나중에 볼 수 있게 제목을 함께 남긴다(2026-11-24)
                 tally.unsuitable.incrementAndGet();
@@ -164,6 +187,7 @@ public class SmalltalkGenerationService {
                     source.articleId(), source.categoryName(), source.title());
                 return null;
             } catch (BusinessException e) {
+                tally.failures.add("검증 실패: " + oneLine(e.getMessage()));
                 logAttemptFailure(source, attempt, attempts, "검증 실패", e.getMessage());
                 previous = output;
                 problems = e.getMessage();
@@ -176,7 +200,11 @@ public class SmalltalkGenerationService {
     private static void logAttemptFailure(SmalltalkSource source, int attempt, int attempts, String stage,
         String reason) {
         log.info("[AI 스몰토크 시도 실패] articleId={} attempt={}/{} stage={} reason={}", source.articleId(), attempt,
-            attempts, stage, reason == null ? "" : reason.replace('\n', ' '));
+            attempts, stage, oneLine(reason));
+    }
+
+    private static String oneLine(String reason) {
+        return reason == null ? "" : reason.replace('\n', ' ');
     }
 
     private static boolean isSmalltalkArticleUniqueViolation(DataIntegrityViolationException e) {
@@ -211,12 +239,24 @@ public class SmalltalkGenerationService {
         }
     }
 
+    /**
+     * 로컬 토큰 실험에서 기사 1건을 처리한 결과
+     *
+     * @param hook       검증을 통과한 hook. 실패했거나 알맞지 않은 기사면 null
+     * @param unsuitable AI가 대화 소재로 알맞지 않다고 판단했는지
+     * @param failures   시도마다 실패한 단계와 사유
+     */
+    public record HookTrial(String hook, boolean unsuitable, long calls, TokenUsage tokens, List<String> failures) {
+    }
+
     // 여러 카테고리를 동시에 채우므로 원자 값으로 센다
     private static final class Tally {
 
         private final AtomicLong calls = new AtomicLong();
         private final AtomicReference<TokenUsage> tokens = new AtomicReference<>(TokenUsage.ZERO);
         private final AtomicLong unsuitable = new AtomicLong();
+        // 시도마다 실패한 단계와 사유. 로컬 토큰 실험 결과에 보여 준다
+        private final Queue<String> failures = new ConcurrentLinkedQueue<>();
 
         void add(TokenUsage usage) {
             calls.incrementAndGet();
