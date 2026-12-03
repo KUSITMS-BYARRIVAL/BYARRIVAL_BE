@@ -22,8 +22,13 @@ import org.springframework.stereotype.Component;
 public class ArticleSummaryValidator {
 
     public static final int SENTENCE_COUNT = 3;
+    // 프롬프트와 재요청 문구로 AI에게 안내하는 글자 수다(AI-01, AI-06)
     public static final int MAX_SENTENCE_LENGTH = 30;
     public static final int MAX_ONE_LINE_LENGTH = 40;
+    // 실패로 보는 글자 수다. 안내보다 5자 넉넉하게 두어 1~5자 넘긴 답은 재요청하지 않는다.
+    // 31~33자를 넘기는 재요청이 요약 호출의 상당수를 차지해 토큰 절감을 위해 완화했다(2026-12-03 실험, #157)
+    public static final int SENTENCE_LENGTH_LIMIT = 35;
+    public static final int ONE_LINE_LENGTH_LIMIT = 45;
     // 키워드 개수와 글자 수는 명세에 없어 가정한 값이다(2026-11-10). 기획 확정 후 바꾼다
     public static final int KEYWORD_COUNT = 3;
     public static final int MAX_KEYWORD_LENGTH = 10;
@@ -50,7 +55,8 @@ public class ArticleSummaryValidator {
             problems.add("difficulty를 입력값 " + difficulty + "로 쓰세요.");
         }
 
-        String oneLine = checkSentence(output.oneLine(), MAX_ONE_LINE_LENGTH, "oneLine", title, problems);
+        String oneLine = checkSentence(output.oneLine(), MAX_ONE_LINE_LENGTH, ONE_LINE_LENGTH_LIMIT, "oneLine", title,
+            problems);
 
         List<String> summary = output.summary();
         List<String> sentences = new ArrayList<>();
@@ -58,7 +64,7 @@ public class ArticleSummaryValidator {
             problems.needArticle("summary는 정확히 " + SENTENCE_COUNT + "문장이어야 합니다.");
         } else {
             for (int i = 0; i < summary.size(); i++) {
-                sentences.add(checkSentence(summary.get(i), MAX_SENTENCE_LENGTH,
+                sentences.add(checkSentence(summary.get(i), MAX_SENTENCE_LENGTH, SENTENCE_LENGTH_LIMIT,
                     "summary " + (i + 1) + "번 문장", title, problems));
             }
         }
@@ -84,14 +90,16 @@ public class ArticleSummaryValidator {
         return TITLE_IGNORABLE.matcher(Normalizer.normalize(text, Normalizer.Form.NFKC)).replaceAll("");
     }
 
-    private String checkSentence(String text, int maxLength, String name, String title, Problems problems) {
+    // maxLength는 실패했을 때 AI에게 안내할 글자 수, lengthLimit은 실패로 볼 글자 수다
+    private String checkSentence(String text, int maxLength, int lengthLimit, String name, String title,
+        Problems problems) {
         if (text == null || text.isBlank()) {
             problems.needArticle(name + "이 비어 있습니다.");
             return null;
         }
         String stripped = withPeriod(text.strip());
         int length = length(stripped);
-        if (length > maxLength) {
+        if (length > lengthLimit) {
             problems.add(name + "이 " + length + "자입니다. 공백 포함 " + maxLength + "자 이내로 줄이세요: \""
                 + stripped + "\"");
         }

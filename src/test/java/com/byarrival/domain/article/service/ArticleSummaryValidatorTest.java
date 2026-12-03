@@ -51,9 +51,9 @@ class ArticleSummaryValidatorTest {
 
     @Test
     void 붙인_마침표까지_글자_수에_넣는다() {
-        // 마침표 없이 30자인 문장은 마침표를 붙이면 31자가 된다
+        // 마침표 없이 35자인 문장은 마침표를 붙이면 36자가 된다
         assertInvalid(new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, ONE_LINE,
-            List.of("가".repeat(28) + "니다", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, KEYWORDS));
+            List.of("가".repeat(33) + "니다", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, KEYWORDS));
     }
 
     @Test
@@ -107,9 +107,9 @@ class ArticleSummaryValidatorTest {
     }
 
     @Test
-    void 한_줄_요약이_40자를_넘거나_비어_있으면_실패한다() {
+    void 한_줄_요약이_45자를_넘거나_비어_있으면_실패한다() {
         List<String> sentences = List.of("첫째 문장입니다.", "둘째 문장입니다.", "셋째 문장입니다.");
-        assertInvalid(new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, "나".repeat(39) + "니다", sentences, EVIDENCE, KEYWORDS),
+        assertInvalid(new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, "나".repeat(43) + "니다", sentences, EVIDENCE, KEYWORDS),
             TITLE, ArticleDifficulty.EASY);
         assertInvalid(new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, " ", sentences, EVIDENCE, KEYWORDS),
             TITLE, ArticleDifficulty.EASY);
@@ -118,9 +118,35 @@ class ArticleSummaryValidatorTest {
     }
 
     @Test
-    void 공백을_포함해_30자를_넘는_문장이_있으면_실패한다() {
-        assertInvalid(output(TITLE, ArticleDifficulty.HARD, "가 ".repeat(15) + "나", "둘째.", "셋째."),
+    void 공백을_포함해_35자를_넘는_문장이_있으면_실패한다() {
+        // 공백 17개를 포함해 37자
+        assertInvalid(output(TITLE, ArticleDifficulty.HARD, "가 ".repeat(17) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."),
             TITLE, ArticleDifficulty.HARD);
+    }
+
+    @Test
+    void 안내한_길이를_조금_넘겨도_문장_35자_한_줄_요약_45자까지는_통과한다() {
+        String sentence = "가".repeat(32) + "니다.";
+        String oneLine = "나".repeat(42) + "니다.";
+
+        ValidatedSummary summary = validator.validate(new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, oneLine,
+                List.of(sentence, "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, KEYWORDS),
+            TITLE, CONTENT, ArticleDifficulty.EASY);
+
+        assertThat(summary.oneLine()).hasSize(45);
+        assertThat(summary.sentences().get(0)).hasSize(35);
+    }
+
+    @Test
+    void 기준을_넘으면_명세_길이로_줄이라고_안내한다() {
+        String longSentence = "가".repeat(33) + "니다.";
+        String longOneLine = "나".repeat(43) + "니다.";
+
+        assertThatThrownBy(() -> validator.validate(new ArticleSummaryOutput(TITLE, ArticleDifficulty.EASY, longOneLine,
+                List.of(longSentence, "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, KEYWORDS),
+            TITLE, CONTENT, ArticleDifficulty.EASY))
+            .hasMessageContaining("summary 1번 문장이 36자입니다. 공백 포함 30자 이내로 줄이세요")
+            .hasMessageContaining("oneLine이 46자입니다. 공백 포함 40자 이내로 줄이세요");
     }
 
     @Test
@@ -172,7 +198,7 @@ class ArticleSummaryValidatorTest {
     @Test
     void 글자_수_어미_제목_키워드만_어기면_본문_없이_고칠_수_있다고_알려준다() {
         ArticleSummaryOutput output = new ArticleSummaryOutput("다른 제목", ArticleDifficulty.EASY, "한 줄 요약",
-            List.of("가".repeat(31) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "#물가"));
+            List.of("가".repeat(33) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "#물가"));
 
         assertThatThrownBy(() -> validator.validate(output, TITLE, CONTENT, ArticleDifficulty.EASY))
             .isInstanceOfSatisfying(ArticleSummaryInvalidException.class,
