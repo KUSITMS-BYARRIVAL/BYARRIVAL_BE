@@ -121,7 +121,7 @@ class ArticleSummaryServiceTest {
             .willReturn(result(output("첫째 기사", ArticleDifficulty.EASY)));
         given(generator.generate("둘째 기사", BODY, ArticleDifficulty.EASY))
             .willReturn(result(new ArticleSummaryOutput("둘째 기사", ArticleDifficulty.EASY, "한 줄 요약입니다.",
-                List.of("가".repeat(31) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "한국은행", "물가"))));
+                List.of("가".repeat(33) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "한국은행", "물가"))));
 
         SummaryResult result = articleSummaryService.summarize(List.of(
             new SummaryTarget(valid.getId(), ArticleDifficulty.EASY),
@@ -143,10 +143,10 @@ class ArticleSummaryServiceTest {
     void 형식만_어기면_본문_없이_이전_답을_고치게_하고_통과하면_저장한다() {
         Article article = cleanedArticle("1", "첫째 기사");
         ArticleSummaryOutput tooLong = new ArticleSummaryOutput("첫째 기사", ArticleDifficulty.HARD, "한 줄 요약입니다.",
-            List.of("가".repeat(31) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "한국은행", "물가"));
+            List.of("가".repeat(33) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "한국은행", "물가"));
         given(generator.generate("첫째 기사", BODY, ArticleDifficulty.HARD)).willReturn(result(tooLong));
         given(generator.repair(eq("첫째 기사"), eq(ArticleDifficulty.HARD), eq(tooLong),
-            contains("summary 1번 문장이 34자입니다"))).willReturn(result(output("첫째 기사", ArticleDifficulty.HARD)));
+            contains("summary 1번 문장이 36자입니다"))).willReturn(result(output("첫째 기사", ArticleDifficulty.HARD)));
 
         SummaryResult result = articleSummaryService.summarize(
             List.of(new SummaryTarget(article.getId(), ArticleDifficulty.HARD)));
@@ -349,10 +349,10 @@ class ArticleSummaryServiceTest {
         return new ClaudeResult<>(output, new TokenUsage(1000, 200));
     }
 
-    // 첫 문장이 34자라 형식만 어긴 요약. 글자를 바꾸면 내용이 다른 답이 된다
+    // 첫 문장이 36자라 형식만 어긴 요약. 글자를 바꾸면 내용이 다른 답이 된다
     private static ArticleSummaryOutput tooLong(String letter) {
         return new ArticleSummaryOutput("첫째 기사", ArticleDifficulty.EASY, "한 줄 요약입니다.",
-            List.of(letter.repeat(31) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "한국은행", "물가"));
+            List.of(letter.repeat(33) + "니다.", "둘째 문장입니다.", "셋째 문장입니다."), EVIDENCE, List.of("기준금리", "한국은행", "물가"));
     }
 
     private static ArticleSummaryOutput output(String title, ArticleDifficulty difficulty) {

@@ -6,9 +6,6 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
  * AI 스몰토크 응답 JSON(TALK-01). 값은 저장 전에 서버에서 검증한다.
  */
 public record SmalltalkOutput(
-    @JsonPropertyDescription("입력받은 기사 제목을 그대로")
-    String title,
-
     @JsonPropertyDescription("대화 소재로 쓰기 알맞은 기사인지. 정치·종교·젠더·세대 갈등이나 부고가 중심이면 false, 사건 사고나 피해 소식을 포함해 그 밖에는 true")
     boolean suitable,
 

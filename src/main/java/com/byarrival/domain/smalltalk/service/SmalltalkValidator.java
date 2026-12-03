@@ -18,8 +18,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class SmalltalkValidator {
 
-    // 명세: 30자 이내 권장
-    public static final int MAX_HOOK_LENGTH = 30;
+    // 명세(TALK-01): 30자 이내 권장. 프롬프트와 다시 요청할 때의 안내는 이 길이로 한다
+    public static final int RECOMMENDED_HOOK_LENGTH = 30;
+    // 권장 길이를 조금 넘었다고 다시 요청하지 않도록 이 길이를 넘을 때만 실패로 본다(2026-12-03 토큰 실험, #157)
+    public static final int MAX_HOOK_LENGTH = 40;
 
     /**
      * @return 앞뒤 공백을 뗀 hook
@@ -32,11 +34,7 @@ public class SmalltalkValidator {
         if (!output.suitable()) {
             throw new UnsuitableArticleException();
         }
-        String title = source.title();
         List<String> problems = new ArrayList<>();
-        if (!title.equals(output.title())) {
-            problems.add("title을 입력받은 제목과 똑같이 쓰세요.");
-        }
         String hook = output.hook() == null ? "" : output.hook().strip();
         if (hook.isEmpty()) {
             problems.add("hook이 비어 있습니다.");
@@ -46,7 +44,7 @@ public class SmalltalkValidator {
             }
             int length = hook.codePointCount(0, hook.length());
             if (length > MAX_HOOK_LENGTH) {
-                problems.add("hook이 " + length + "자입니다. " + MAX_HOOK_LENGTH + "자 이내로 쓰세요.");
+                problems.add("hook이 " + length + "자입니다. " + RECOMMENDED_HOOK_LENGTH + "자 이내로 쓰세요.");
             }
             // 대화를 여는 말이라 상대에게 묻는 해요체 질문(~요?)으로 끝낸다(2026-11-19 QA)
             String ending = hook.replaceAll("[\\s\"'”’]+$", "");
