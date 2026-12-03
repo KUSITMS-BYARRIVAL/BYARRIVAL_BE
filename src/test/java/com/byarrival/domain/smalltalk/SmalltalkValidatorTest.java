@@ -54,10 +54,23 @@ class SmalltalkValidatorTest {
 
     @Test
     void 길거나_해요체가_아니면_실패한다() {
-        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput(true, "가".repeat(31) + "다."), SOURCE))
+        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput(true, "가".repeat(41) + "다."), SOURCE))
             .isInstanceOf(BusinessException.class)
-            .hasMessageContaining("hook이 33자")
+            .hasMessageContaining("hook이 43자입니다. 30자 이내로 쓰세요.")
             .hasMessageContaining("해요체 질문");
+    }
+
+    @Test
+    void 권장_30자를_넘어도_40자_이내면_통과한다() {
+        String hook = "가".repeat(38) + "요?";
+        assertThat(validator.validate(new SmalltalkOutput(true, hook), SOURCE)).isEqualTo(hook);
+    }
+
+    @Test
+    void 사십일_자부터_실패한다() {
+        assertThatThrownBy(() -> validator.validate(new SmalltalkOutput(true, "가".repeat(39) + "요?"), SOURCE))
+            .isInstanceOf(BusinessException.class)
+            .hasMessageContaining("hook이 41자");
     }
 
     @Test
