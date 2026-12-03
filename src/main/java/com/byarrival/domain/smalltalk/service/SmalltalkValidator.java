@@ -32,11 +32,7 @@ public class SmalltalkValidator {
         if (!output.suitable()) {
             throw new UnsuitableArticleException();
         }
-        String title = source.title();
         List<String> problems = new ArrayList<>();
-        if (!title.equals(output.title())) {
-            problems.add("title을 입력받은 제목과 똑같이 쓰세요.");
-        }
         String hook = output.hook() == null ? "" : output.hook().strip();
         if (hook.isEmpty()) {
             problems.add("hook이 비어 있습니다.");
