@@ -15,8 +15,10 @@ import com.byarrival.domain.article.service.ArticleAiService;
 import com.byarrival.domain.article.service.ArticleStoryService;
 import com.byarrival.domain.article.service.ArticleCollectService;
 import com.byarrival.domain.article.service.ArticleCollectService.CategoryFill;
+import com.byarrival.domain.article.service.ArticleStoryMatcher.Story;
 import com.byarrival.domain.feed.dto.FeedCollectResult;
 import com.byarrival.domain.feed.dto.FetchedFeed;
+import com.byarrival.domain.feed.dto.RssItem;
 import com.byarrival.domain.feed.service.FeedCollectService;
 import com.byarrival.domain.quiz.service.QuizGenerationService;
 import com.byarrival.domain.smalltalk.service.SmalltalkGenerationService;
@@ -27,6 +29,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -90,8 +93,8 @@ class DailyBatchServiceTest {
 
         service(LocalDateTime.of(2026, 11, 2, 23, 45)).run();
 
-        verify(articleCollectService).collect(economy, SERVICE_DATE);
-        verify(articleCollectService).collect(society, SERVICE_DATE);
+        verify(articleCollectService).collect(economy, SERVICE_DATE, List.of());
+        verify(articleCollectService).collect(society, SERVICE_DATE, List.of());
         verify(batchRunService).complete(10L);
     }
 
@@ -101,12 +104,12 @@ class DailyBatchServiceTest {
         FetchedFeed economy = fetchedFeed(2L);
         given(batchRunService.start(SERVICE_DATE)).willReturn(Optional.of(10L));
         given(feedCollectService.collect(SERVICE_DATE)).willReturn(collected(broken, economy));
-        given(articleCollectService.collect(broken, SERVICE_DATE))
+        given(articleCollectService.collect(broken, SERVICE_DATE, List.of()))
             .willThrow(new IllegalStateException("DB 연결 실패"));
 
         service(LocalDateTime.of(2026, 11, 2, 23, 45)).run();
 
-        verify(articleCollectService).collect(economy, SERVICE_DATE);
+        verify(articleCollectService).collect(economy, SERVICE_DATE, List.of());
         verify(batchRunService).fail(10L, "기사 저장 실패 feedIds=[1]");
         verify(batchRunService, never()).complete(anyLong());
     }
@@ -120,7 +123,7 @@ class DailyBatchServiceTest {
 
         verify(batchRunService).fail(10L, "모든 Feed 수집 실패 feedIds=[1, 2]");
         verify(batchRunService, never()).complete(anyLong());
-        verify(articleCollectService, never()).collect(any(), any());
+        verify(articleCollectService, never()).collect(any(), any(), any());
     }
 
     @Test
@@ -131,7 +134,7 @@ class DailyBatchServiceTest {
 
         service(LocalDateTime.of(2026, 11, 2, 23, 45)).run();
 
-        verify(articleCollectService).collect(economy, SERVICE_DATE);
+        verify(articleCollectService).collect(economy, SERVICE_DATE, List.of());
         verify(batchRunService).complete(10L);
     }
 
@@ -257,7 +260,7 @@ class DailyBatchServiceTest {
 
         InOrder inOrder = inOrder(articleCollectService, articleAiService, articleStoryService,
             quizGenerationService, smalltalkGenerationService, batchRunService);
-        inOrder.verify(articleCollectService).collect(any(), eq(SERVICE_DATE));
+        inOrder.verify(articleCollectService).collect(any(), eq(SERVICE_DATE), any());
         inOrder.verify(articleAiService).process(SERVICE_DATE);
         inOrder.verify(articleStoryService).dedupe(SERVICE_DATE);
         inOrder.verify(quizGenerationService).generate(SERVICE_DATE);
@@ -292,7 +295,8 @@ class DailyBatchServiceTest {
     void 한_Feed의_기사_저장이_실패해도_저장된_기사는_AI로_가공한다() {
         given(batchRunService.start(SERVICE_DATE)).willReturn(Optional.of(10L));
         given(feedCollectService.collect(SERVICE_DATE)).willReturn(collected(fetchedFeed(1L), fetchedFeed(2L)));
-        given(articleCollectService.collect(argThat(feed -> feed != null && feed.feedId() == 2L), eq(SERVICE_DATE)))
+        given(articleCollectService.collect(argThat(feed -> feed != null && feed.feedId() == 2L), eq(SERVICE_DATE),
+            any()))
             .willThrow(new IllegalStateException("저장 실패"));
 
         service(LocalDateTime.of(2026, 11, 2, 23, 45)).run();
@@ -325,6 +329,24 @@ class DailyBatchServiceTest {
 
         verify(batchRunService).fail(10L, "AI 실패");
         verify(batchRunService, never()).complete(anyLong());
+    }
+
+    @Test
+    void 종합_헤드라인_사건을_모든_Feed_선별에_넘긴다() {
+        FetchedFeed economy = fetchedFeed(1L);
+        FetchedFeed society = fetchedFeed(2L);
+        RssItem headline = new RssItem("H1", "https://news.example.com/h1", "헤드라인", null,
+            LocalDateTime.of(2026, 11, 2, 20, 0), List.of(), null);
+        List<Story> stories = List.of(new Story(Set.of("H1"), Set.of("헤드")));
+        given(batchRunService.start(SERVICE_DATE)).willReturn(Optional.of(10L));
+        given(feedCollectService.collect(SERVICE_DATE))
+            .willReturn(FeedCollectResult.of(List.of(economy, society), List.of(), List.of(headline)));
+        given(articleCollectService.headlineStories(List.of(headline))).willReturn(stories);
+
+        service(LocalDateTime.of(2026, 11, 2, 23, 45)).run();
+
+        verify(articleCollectService).collect(economy, SERVICE_DATE, stories);
+        verify(articleCollectService).collect(society, SERVICE_DATE, stories);
     }
 
     private FeedCollectResult collected(FetchedFeed... feeds) {

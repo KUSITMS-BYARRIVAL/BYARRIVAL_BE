@@ -5,6 +5,7 @@ import com.byarrival.domain.article.service.ArticleAiService;
 import com.byarrival.domain.article.service.ArticleStoryService;
 import com.byarrival.domain.article.service.ArticleCollectService;
 import com.byarrival.domain.article.service.ArticleCollectService.CategoryFill;
+import com.byarrival.domain.article.service.ArticleStoryMatcher.Story;
 import com.byarrival.domain.feed.dto.FeedCollectResult;
 import com.byarrival.domain.feed.dto.FetchedFeed;
 import com.byarrival.domain.feed.service.FeedCollectService;
@@ -64,7 +65,8 @@ public class DailyBatchService {
                 return;
             }
             List<FetchedFeed> fetchedFeeds = collectResult.fetchedFeeds();
-            List<Long> saveFailedFeedIds = saveArticles(fetchedFeeds, serviceDate);
+            List<Story> headlineStories = articleCollectService.headlineStories(collectResult.headlineItems());
+            List<Long> saveFailedFeedIds = saveArticles(fetchedFeeds, serviceDate, headlineStories);
             // 난이도 판정과 3줄 요약(AI-01, AI-02). 일부 Feed·카테고리가 실패해도 저장된 기사는 먼저 가공해
             // 나머지 카테고리라도 추천할 수 있게 한다. 요약까지 끝난 기사만 추천 후보가 된다(RSS-08)
             articleAiService.process(serviceDate);
@@ -133,12 +135,12 @@ public class DailyBatchService {
     }
 
     // 한 Feed의 저장이 실패해도 나머지 Feed는 저장한다
-    private List<Long> saveArticles(List<FetchedFeed> fetchedFeeds, LocalDate serviceDate) {
+    private List<Long> saveArticles(List<FetchedFeed> fetchedFeeds, LocalDate serviceDate, List<Story> headlineStories) {
         List<Long> failedFeedIds = new ArrayList<>();
         int saved = 0;
         for (FetchedFeed feed : fetchedFeeds) {
             try {
-                saved += articleCollectService.collect(feed, serviceDate);
+                saved += articleCollectService.collect(feed, serviceDate, headlineStories);
             } catch (RuntimeException e) {
                 failedFeedIds.add(feed.feedId());
                 log.error("[DailyBatch] serviceDate={} feedId={} 기사 저장 실패 - {}",

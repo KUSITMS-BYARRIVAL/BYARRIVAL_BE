@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 
 import com.byarrival.common.exception.BusinessException;
 import com.byarrival.common.monitoring.BatchAlertNotifier;
+import com.byarrival.domain.feed.config.RssHeadlineProperties;
 import com.byarrival.domain.feed.dto.FeedCollectResult;
 import com.byarrival.domain.feed.dto.FetchedFeed;
 import com.byarrival.domain.feed.dto.RssItem;
@@ -33,6 +34,7 @@ class FeedCollectServiceTest {
     private static final LocalDate SERVICE_DATE = LocalDate.of(2026, 11, 3);
     private static final byte[] ECONOMY_XML = {1};
     private static final byte[] SOCIETY_XML = {2};
+    private static final String HEADLINE_URL = "https://news.example.com/headline.xml";
 
     private FeedService feedService;
     private RssFeedFetcher rssFeedFetcher;
@@ -50,7 +52,7 @@ class FeedCollectServiceTest {
         batchAlertNotifier = mock(BatchAlertNotifier.class);
         Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
         feedCollectService = new FeedCollectService(feedService, rssFeedFetcher, rssParser, meterRegistry,
-            batchAlertNotifier, clock);
+            batchAlertNotifier, new RssHeadlineProperties(""), clock);
     }
 
     @Test
@@ -161,6 +163,52 @@ class FeedCollectServiceTest {
         FeedCollectResult result = feedCollectService.collect(SERVICE_DATE);
 
         assertThat(result.failedFeedIds()).containsExactly(1L);
+    }
+
+    @Test
+    void 종합_헤드라인을_함께_받아_돌려준다() {
+        FeedCollectService service = withHeadline();
+        RssItem headline = item();
+        given(feedService.getActiveFeeds()).willReturn(List.of());
+        given(rssFeedFetcher.fetch(HEADLINE_URL)).willReturn(ECONOMY_XML);
+        given(rssParser.parse(null, ECONOMY_XML)).willReturn(List.of(headline));
+
+        FeedCollectResult result = service.collect(SERVICE_DATE);
+
+        assertThat(result.headlineItems()).containsExactly(headline);
+    }
+
+    @Test
+    void 종합_헤드라인을_받지_못해도_Feed_수집은_실패로_세지_않는다() {
+        FeedCollectService service = withHeadline();
+        RssFeed economy = feed(1L, "https://news.example.com/economy.xml");
+        given(feedService.getActiveFeeds()).willReturn(List.of(economy));
+        given(rssFeedFetcher.fetch(economy.getFeedUrl())).willReturn(ECONOMY_XML);
+        given(rssParser.parse(1L, ECONOMY_XML)).willReturn(List.of(item()));
+        given(rssFeedFetcher.fetch(HEADLINE_URL))
+            .willThrow(new BusinessException(FeedErrorCode.FEED_FETCH_FAILED, "응답 상태 코드 503"));
+
+        FeedCollectResult result = service.collect(SERVICE_DATE);
+
+        assertThat(result.headlineItems()).isEmpty();
+        assertThat(result.failedFeedIds()).isEmpty();
+        verify(feedService).recordFailures(List.of(), SERVICE_DATE);
+    }
+
+    @Test
+    void 종합_헤드라인_주소가_비어_있으면_부르지_않는다() {
+        given(feedService.getActiveFeeds()).willReturn(List.of());
+
+        FeedCollectResult result = feedCollectService.collect(SERVICE_DATE);
+
+        assertThat(result.headlineItems()).isEmpty();
+        verify(rssFeedFetcher, never()).fetch(any());
+    }
+
+    private FeedCollectService withHeadline() {
+        Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
+        return new FeedCollectService(feedService, rssFeedFetcher, rssParser, meterRegistry, batchAlertNotifier,
+            new RssHeadlineProperties(HEADLINE_URL), clock);
     }
 
     private RssItem item() {
