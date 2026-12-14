@@ -59,8 +59,14 @@ public class ArticleSaveService {
         return articleRepository.deleteByServiceDate(serviceDate);
     }
 
+    /**
+     * 위 후보 중 바로 전 서비스일에 이미 고른 기사와 같은 사건은 뺀다. 이틀 전 기사와는 비교하지 않으므로, 전날 나오지 않은 사건은
+     * 다시 고를 수 있다. 남은 후보는 종합 헤드라인에도 오른 사건을 앞에 두고, 각 묶음 안에서는 Feed 순서를 지킨다.
+     *
+     * @param headlineStories 종합 헤드라인 RSS 기사의 사건. 비어 있으면 Feed 순서 그대로 둔다.
+     */
     @Transactional(readOnly = true)
-    public CollectPlan plan(FetchedFeed feed, LocalDate serviceDate) {
+    public CollectPlan plan(FetchedFeed feed, LocalDate serviceDate, List<Story> headlineStories) {
         List<RssItem> items = feed.items().stream()
             .filter(item -> fitsColumns(feed.feedId(), item))
             .filter(item -> hasReadableTitle(feed.feedId(), item))
@@ -88,7 +94,41 @@ public class ArticleSaveService {
         int skipped = feed.items().size() - mapped.size() - unmapped.size();
         log.info("[ArticleCollect] feedId={} Item {}건 중 신규 {}건 (카테고리 미매핑 {}건), 제외 {}건 (중복·길이 초과·제목·사진·말머리)",
             feed.feedId(), feed.items().size(), mapped.size() + unmapped.size(), unmapped.size(), skipped);
-        return new CollectPlan(mapped, unmapped, remainingByCategory(mapped, serviceDate), pickedStories(serviceDate));
+        List<ArticleCandidate> fresh = withoutPreviousDayStories(feed.feedId(), mapped, serviceDate);
+        List<ArticleCandidate> ordered = headlinesFirst(feed.feedId(), fresh, headlineStories);
+        return new CollectPlan(ordered, unmapped, remainingByCategory(ordered, serviceDate), pickedStories(serviceDate));
+    }
+
+    private List<ArticleCandidate> withoutPreviousDayStories(Long feedId, List<ArticleCandidate> candidates,
+        LocalDate serviceDate) {
+        List<Story> previous = pickedStories(serviceDate.minusDays(1));
+        if (previous.isEmpty()) {
+            return candidates;
+        }
+        List<ArticleCandidate> fresh = candidates.stream()
+            .filter(candidate -> previous.stream().noneMatch(story -> storyMatcher.isSameStory(story, candidate.story())))
+            .toList();
+        if (fresh.size() < candidates.size()) {
+            log.info("[ArticleCollect] feedId={} 전날 고른 사건과 같아 제외 {}건", feedId, candidates.size() - fresh.size());
+        }
+        return fresh;
+    }
+
+    private List<ArticleCandidate> headlinesFirst(Long feedId, List<ArticleCandidate> candidates,
+        List<Story> headlineStories) {
+        if (headlineStories.isEmpty()) {
+            return candidates;
+        }
+        List<ArticleCandidate> headlines = new ArrayList<>();
+        List<ArticleCandidate> others = new ArrayList<>();
+        for (ArticleCandidate candidate : candidates) {
+            boolean headline = headlineStories.stream()
+                .anyMatch(story -> storyMatcher.isSameStory(story, candidate.story()));
+            (headline ? headlines : others).add(candidate);
+        }
+        log.info("[ArticleCollect] feedId={} 종합 헤드라인 사건 {}건을 먼저 고름", feedId, headlines.size());
+        headlines.addAll(others);
+        return headlines;
     }
 
     @Transactional(readOnly = true)
@@ -143,7 +183,7 @@ public class ArticleSaveService {
         return collected.size();
     }
 
-    // 다른 Feed(카테고리)나 이전 실행에서 이미 고른 기사의 사건. 같은 사건을 다시 고르지 않는 데 쓴다.
+    // 그 서비스일에 이미 고른 기사의 사건. 같은 날 다른 Feed(카테고리)·이전 실행이나 전날 고른 사건을 다시 고르지 않는 데 쓴다.
     private List<Story> pickedStories(LocalDate serviceDate) {
         return articleRepository.findAllByServiceDateAndCategoryIdIsNotNull(serviceDate).stream()
             .map(article -> storyMatcher.storyOf(article.getOriginalUrl(), article.getRawContent(), article.getTitle()))
@@ -262,7 +302,7 @@ public class ArticleSaveService {
     }
 
     /**
-     * @param mapped             카테고리가 매핑된 신규 기사. Feed 순서(주요도 순)를 지킨다.
+     * @param mapped             카테고리가 매핑된 신규 기사. 종합 헤드라인 사건을 앞에 두고, 그 안에서는 Feed 순서(주요도 순)를 지킨다.
      * @param unmapped           카테고리가 매핑되지 않은 신규 기사. 추천 대상이 아니라 크롤링하지 않고 검수용으로만 저장한다.
      * @param remainingByCategory 카테고리별로 더 저장할 수 있는 기사 수
      * @param pickedStories      같은 서비스일에 이미 고른 기사의 사건

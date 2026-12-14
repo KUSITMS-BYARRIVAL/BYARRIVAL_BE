@@ -1,6 +1,7 @@
 package com.byarrival.domain.feed.service;
 
 import com.byarrival.common.monitoring.BatchAlertNotifier;
+import com.byarrival.domain.feed.config.RssHeadlineProperties;
 import com.byarrival.domain.feed.dto.FeedCollectResult;
 import com.byarrival.domain.feed.dto.FetchedFeed;
 import com.byarrival.domain.feed.dto.RssItem;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 /**
  * 활성 Feed를 하나씩 호출해 RSS를 파싱한다. 한 Feed가 실패해도 나머지는 계속 수집한다.
  * 호출이나 파싱에 실패한 Feed는 연속 실패를 세고, 기준 횟수에 닿으면 비활성화한다.
+ * 종합 헤드라인 RSS도 함께 받는다. 기사 선별 순서에만 쓰므로 받지 못해도 수집 실패로 세지 않는다.
  */
 @Slf4j
 @Service
@@ -32,6 +34,7 @@ public class FeedCollectService {
     private final RssParser rssParser;
     private final MeterRegistry meterRegistry;
     private final BatchAlertNotifier batchAlertNotifier;
+    private final RssHeadlineProperties headlineProperties;
     private final Clock clock;
 
     // 외부 호출이 트랜잭션을 붙잡지 않도록 트랜잭션을 걸지 않는다.
@@ -57,7 +60,22 @@ public class FeedCollectService {
         }
         recordMonitoring(failedFeedIds, deactivatedFeedIds);
         log.info("[FeedCollect] 활성 Feed {}개 중 {}개 수집", feeds.size(), fetchedFeeds.size());
-        return FeedCollectResult.of(fetchedFeeds, failedFeedIds);
+        return FeedCollectResult.of(fetchedFeeds, failedFeedIds, collectHeadlines());
+    }
+
+    // 헤드라인을 받지 못하면 Feed 순서대로 고르면 되므로 경고만 남긴다
+    private List<RssItem> collectHeadlines() {
+        if (!headlineProperties.enabled()) {
+            return List.of();
+        }
+        try {
+            List<RssItem> items = rssParser.parse(null, rssFeedFetcher.fetch(headlineProperties.feedUrl()));
+            log.info("[FeedCollect] 종합 헤드라인 {}건 수집", items.size());
+            return items;
+        } catch (RuntimeException e) {
+            log.warn("[FeedCollect] 종합 헤드라인 수집 실패, Feed 순서대로 고름 - {}", e.getMessage());
+            return List.of();
+        }
     }
 
     // 모니터링이 실패해도 수집 결과는 그대로 돌려준다

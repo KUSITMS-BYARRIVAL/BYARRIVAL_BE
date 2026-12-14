@@ -11,6 +11,7 @@ import com.byarrival.domain.article.service.ArticleSaveService.CollectPlan;
 import com.byarrival.domain.article.service.ArticleSaveService.CollectedArticle;
 import com.byarrival.domain.article.service.ArticleStoryMatcher.Story;
 import com.byarrival.domain.feed.dto.FetchedFeed;
+import com.byarrival.domain.feed.dto.RssItem;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -32,7 +33,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Feed 하나의 기사를 고르고 원문을 크롤링해 저장한다. 카테고리별로 Feed 순서(수집 시점 주요도)가 높은 기사부터
- * 최대 수까지 고른다. 같은 서비스일에 이미 고른 기사와 같은 사건(다른 언론사가 쓴 기사 포함)이나 같은 원문은 고르지 않고,
+ * 최대 수까지 고르되, 종합 헤드라인에도 오른 사건을 먼저 고른다. 같은 서비스일이나 바로 전 서비스일에 이미 고른 기사와
+ * 같은 사건(다른 언론사가 쓴 기사 포함)이나 같은 원문은 고르지 않고,
  * 원문을 가져오지 못한 자리는 다음 순서 기사로 채운다.
  * RSS description은 본문이 아니므로 원본으로만 보존하고, 읽기시간은 크롤링한 원문 본문으로 계산한다.
  */
@@ -64,7 +66,15 @@ public class ArticleCollectService {
      * @return 새로 저장한 기사 수
      */
     public int collect(FetchedFeed feed, LocalDate serviceDate) {
-        CollectPlan plan = articleSaveService.plan(feed, serviceDate);
+        return collect(feed, serviceDate, List.of());
+    }
+
+    /**
+     * @param headlineStories 종합 헤드라인 RSS 기사의 사건. 같은 사건 기사를 카테고리 안에서 먼저 고른다.
+     * @return 새로 저장한 기사 수
+     */
+    public int collect(FetchedFeed feed, LocalDate serviceDate, List<Story> headlineStories) {
+        CollectPlan plan = articleSaveService.plan(feed, serviceDate, headlineStories);
         List<CollectedArticle> collected = new ArrayList<>(new Selection(plan, serviceDate).run());
         int crawled = collected.size();
         plan.unmapped().forEach(candidate -> collected.add(new CollectedArticle(candidate.toArticle(serviceDate), null)));
@@ -72,6 +82,17 @@ public class ArticleCollectService {
         log.info("[ArticleCollect] feedId={} {}건 저장 (원문 확보 {}건, 카테고리 미매핑 {}건)",
             feed.feedId(), saved, crawled, plan.unmapped().size());
         return saved;
+    }
+
+    /**
+     * 종합 헤드라인 RSS 기사를 사건으로 바꾼다. 배치마다 한 번 구해 모든 Feed 선별에 쓴다.
+     * 제목이 저장 가능한 길이를 넘는 헤드라인은 정규화가 오래 걸릴 수 있어 우선 선별에서만 뺀다(기사는 Feed 순서로 고를 수 있다).
+     */
+    public List<Story> headlineStories(List<RssItem> headlineItems) {
+        return headlineItems.stream()
+            .filter(item -> item.title().length() <= Article.MAX_TITLE_LENGTH)
+            .map(item -> storyMatcher.storyOf(item.link(), item.content(), item.title()))
+            .toList();
     }
 
     /**

@@ -16,6 +16,7 @@ import com.byarrival.domain.article.repository.ArticleRepository;
 import com.byarrival.domain.article.service.ArticleCollectService.CategoryFill;
 import com.byarrival.domain.article.service.ArticleCrawler.CrawlResult;
 import com.byarrival.domain.article.service.ArticleCrawler.CrawledArticle;
+import com.byarrival.domain.article.service.ArticleStoryMatcher.Story;
 import com.byarrival.domain.category.entity.CategoryMapping;
 import com.byarrival.domain.category.repository.CategoryMappingRepository;
 import com.byarrival.domain.feed.dto.FetchedFeed;
@@ -533,6 +534,88 @@ class ArticleCollectServiceTest {
         assertThat(saved).isEqualTo(2);
         assertThat(articleRepository.findAll()).extracting(Article::getGuid)
             .containsExactlyInAnyOrder("guid-1", "guid-3", "guid-5");
+    }
+
+    @Test
+    void 종합_헤드라인에_오른_사건을_Feed_순서보다_먼저_고른다() {
+        mapEconomy();
+        List<Story> headlines = articleCollectService.headlineStories(List.of(
+            new RssItem("H1", "https://news.example.com/24", "종합 헤드라인 기사", null, PUBLISHED_AT, List.of(), null),
+            new RssItem("H2", "https://news.example.com/25", "또 다른 헤드라인", null, PUBLISHED_AT, List.of(), null)));
+
+        int saved = articleCollectService.collect(feed(items(1, 25)), SERVICE_DATE, headlines);
+
+        assertThat(saved).isEqualTo(MAX_PER_CATEGORY);
+        List<String> expected = new ArrayList<>(guids(1, MAX_PER_CATEGORY - 2));
+        expected.addAll(List.of("guid-24", "guid-25"));
+        assertThat(articleRepository.findAll()).extracting(Article::getGuid)
+            .containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @Test
+    void 헤드라인이_정원보다_많으면_헤드라인_안에서_Feed_순서대로_고른다() {
+        mapEconomy();
+        // 헤드라인 RSS 순서는 Feed의 역순(25 → 4)
+        List<RssItem> reversed = IntStream.iterate(25, i -> i >= 4, i -> i - 1)
+            .mapToObj(i -> new RssItem("H" + i, "https://news.example.com/" + i, "헤드라인 " + i, null, PUBLISHED_AT,
+                List.of(), null))
+            .toList();
+
+        articleCollectService.collect(feed(items(1, 25)), SERVICE_DATE, articleCollectService.headlineStories(reversed));
+
+        assertThat(articleRepository.findAll()).extracting(Article::getGuid)
+            .containsExactlyInAnyOrderElementsOf(guids(4, 4 + MAX_PER_CATEGORY - 1));
+    }
+
+    @Test
+    void 제목이_너무_긴_헤드라인은_우선_선별에서_뺀다() {
+        String longTitle = "가".repeat(Article.MAX_TITLE_LENGTH + 1);
+
+        List<Story> stories = articleCollectService.headlineStories(List.of(
+            new RssItem("H1", "https://news.example.com/1", longTitle, null, PUBLISHED_AT, List.of(), null),
+            new RssItem("H2", "https://news.example.com/2", "정상 헤드라인", null, PUBLISHED_AT, List.of(), null)));
+
+        assertThat(stories).hasSize(1);
+        assertThat(stories.getFirst().keys()).containsExactly("https://news.example.com/2");
+    }
+
+    @Test
+    void 종합_헤드라인이_없으면_Feed_순서대로_고른다() {
+        mapEconomy();
+
+        articleCollectService.collect(feed(items(1, 25)), SERVICE_DATE, List.of());
+
+        assertThat(articleRepository.findAll()).extracting(Article::getGuid)
+            .containsExactlyInAnyOrderElementsOf(guids(1, MAX_PER_CATEGORY));
+    }
+
+    @Test
+    void 전날_고른_사건은_오늘_고르지_않는다() {
+        mapEconomy();
+        articleCollectService.collect(feed(new RssItem("A1", GOOGLE + "A1", "무신사 올리브영 오프라인 뷰티 갈등",
+            cluster("A1", "C7"), PUBLISHED_AT, List.of(), null)), SERVICE_DATE.minusDays(1));
+
+        int saved = articleCollectService.collect(feed(
+            new RssItem("A2", GOOGLE + "A2", "뷰티 시장 두고 정면충돌한 두 플랫폼", cluster("A2", "C7"), PUBLISHED_AT,
+                List.of(), null),
+            new RssItem("A3", GOOGLE + "A3", "반도체 수출 석 달 연속 증가", cluster("A3"), PUBLISHED_AT, List.of(), null)),
+            SERVICE_DATE);
+
+        assertThat(saved).isEqualTo(1);
+        assertThat(articleRepository.findAll()).extracting(Article::getGuid).containsExactlyInAnyOrder("A1", "A3");
+    }
+
+    @Test
+    void 전날_나오지_않은_사건은_이틀_전에_나왔어도_다시_고른다() {
+        mapEconomy();
+        articleCollectService.collect(feed(new RssItem("A1", GOOGLE + "A1", "무신사 올리브영 오프라인 뷰티 갈등",
+            cluster("A1", "C7"), PUBLISHED_AT, List.of(), null)), SERVICE_DATE.minusDays(2));
+
+        int saved = articleCollectService.collect(feed(new RssItem("A2", GOOGLE + "A2", "뷰티 시장 두고 정면충돌한 두 플랫폼",
+            cluster("A2", "C7"), PUBLISHED_AT, List.of(), null)), SERVICE_DATE);
+
+        assertThat(saved).isEqualTo(1);
+        assertThat(articleRepository.findAll()).extracting(Article::getGuid).containsExactlyInAnyOrder("A1", "A2");
     }
 
     private void mapEconomy() {

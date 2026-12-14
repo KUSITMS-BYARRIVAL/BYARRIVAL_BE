@@ -92,6 +92,9 @@ rss:
     max-response-size: 5MB
     max-redirects: 3
     max-consecutive-failures: 3
+  # 종합 헤드라인. 여기에도 오른 사건을 카테고리별 선별에서 먼저 뽑는다. 받지 못하거나 비우면 Feed 순서대로 고른다
+  headline:
+    feed-url: https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko
   reading:
     chars-per-minute: 500
   selection:

@@ -9,3 +9,8 @@ notification:
   # 예약 발송 작업도 끈다. 어드민 알림 테스트는 발송을 직접 부른다
   broadcast:
     enabled: false
+
+# 배치 테스트가 실제 구글 뉴스를 부르지 않도록 종합 헤드라인 수집을 끈다. 헤드라인 선별 테스트는 사건을 직접 넘긴다
+rss:
+  headline:
+    feed-url: ""
