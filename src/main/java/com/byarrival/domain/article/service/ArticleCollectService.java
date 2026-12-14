@@ -86,9 +86,11 @@ public class ArticleCollectService {
 
     /**
      * 종합 헤드라인 RSS 기사를 사건으로 바꾼다. 배치마다 한 번 구해 모든 Feed 선별에 쓴다.
+     * 제목이 저장 가능한 길이를 넘는 헤드라인은 정규화가 오래 걸릴 수 있어 우선 선별에서만 뺀다(기사는 Feed 순서로 고를 수 있다).
      */
     public List<Story> headlineStories(List<RssItem> headlineItems) {
         return headlineItems.stream()
+            .filter(item -> item.title().length() <= Article.MAX_TITLE_LENGTH)
             .map(item -> storyMatcher.storyOf(item.link(), item.content(), item.title()))
             .toList();
     }

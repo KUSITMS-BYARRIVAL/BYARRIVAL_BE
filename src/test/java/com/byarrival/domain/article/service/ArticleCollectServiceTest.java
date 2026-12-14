@@ -553,6 +553,33 @@ class ArticleCollectServiceTest {
     }
 
     @Test
+    void 헤드라인이_정원보다_많으면_헤드라인_안에서_Feed_순서대로_고른다() {
+        mapEconomy();
+        // 헤드라인 RSS 순서는 Feed의 역순(25 → 4)
+        List<RssItem> reversed = IntStream.iterate(25, i -> i >= 4, i -> i - 1)
+            .mapToObj(i -> new RssItem("H" + i, "https://news.example.com/" + i, "헤드라인 " + i, null, PUBLISHED_AT,
+                List.of(), null))
+            .toList();
+
+        articleCollectService.collect(feed(items(1, 25)), SERVICE_DATE, articleCollectService.headlineStories(reversed));
+
+        assertThat(articleRepository.findAll()).extracting(Article::getGuid)
+            .containsExactlyInAnyOrderElementsOf(guids(4, 4 + MAX_PER_CATEGORY - 1));
+    }
+
+    @Test
+    void 제목이_너무_긴_헤드라인은_우선_선별에서_뺀다() {
+        String longTitle = "가".repeat(Article.MAX_TITLE_LENGTH + 1);
+
+        List<Story> stories = articleCollectService.headlineStories(List.of(
+            new RssItem("H1", "https://news.example.com/1", longTitle, null, PUBLISHED_AT, List.of(), null),
+            new RssItem("H2", "https://news.example.com/2", "정상 헤드라인", null, PUBLISHED_AT, List.of(), null)));
+
+        assertThat(stories).hasSize(1);
+        assertThat(stories.getFirst().keys()).containsExactly("https://news.example.com/2");
+    }
+
+    @Test
     void 종합_헤드라인이_없으면_Feed_순서대로_고른다() {
         mapEconomy();
 
