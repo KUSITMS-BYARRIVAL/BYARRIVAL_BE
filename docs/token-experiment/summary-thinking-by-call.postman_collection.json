@@ -1,0 +1,672 @@
+{
+  "info": {
+    "name": "요약 호출 종류별 생각 설정 토큰 실험 (local)",
+    "description": "지금 배치(BEFORE)와 HYBRID(첫 호출·수선은 생각 끔, 다시 쓰기만 켬)를 같은 기사 20건으로 3회씩 번갈아 돌려 비교한다.\n\n순서: 1 → 2~7 차례대로. 서버는 local 프로필, ANTHROPIC_API_KEY가 있어야 한다.\n\n- 생각을 켠 호출과 끈 호출은 프롬프트 캐시를 따로 쓴다. 그래서 첫 실행마다 캐시 쓰기 비용이 생기는데, 응답의 warmCacheCostUsd는 캐시 쓰기를 읽기로 바꿔 계산한 값이라 실행 순서와 상관없이 비교할 수 있다.\n- 각 실행의 Visualize 탭에 이번 결과와 지금까지 변형별 평균, BEFORE 대비 비용 차이가 표로 나온다. 쌓인 결과는 컬렉션 변수 results에 있다.\n- failed가 BEFORE보다 늘면 비용이 줄어도 쓸 수 없다. 실패한 기사는 failedArticleIds와 articles[].attempts에서 사유를 본다.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "serviceDate",
+      "value": "2026-12-12"
+    },
+    {
+      "key": "limit",
+      "value": "20"
+    },
+    {
+      "key": "articleIds",
+      "value": "[]"
+    },
+    {
+      "key": "results",
+      "value": "[]"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. 비교 결과 초기화 (선택)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"results\", \"[]\");",
+              "const list = pm.response.json().data;",
+              "const ids = list.filter(a => a.contentLength > 0).map(a => a.articleId);",
+              "pm.collectionVariables.set(\"articleIds\", JSON.stringify(ids));",
+              "console.log(\"articleIds\", ids, \"본문 못 가져옴\", list.filter(a => a.contentLength === 0).map(a => a.articleId));",
+              "pm.test(\"본문을 준비한 기사가 20건이다 (모자라면 serviceDate를 바꾼다)\", () => pm.expect(ids.length).to.eql(Number(pm.collectionVariables.get(\"limit\"))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "articles"
+          ],
+          "query": [
+            {
+              "key": "serviceDate",
+              "value": "{{serviceDate}}"
+            },
+            {
+              "key": "limit",
+              "value": "{{limit}}"
+            }
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/articles?serviceDate={{serviceDate}}&limit={{limit}}"
+        },
+        "description": "쌓인 비교 결과(results)를 비우고 기사를 다시 고른다. 1번과 같은 요청이다."
+      }
+    },
+    {
+      "name": "1. 실험 기사 20건 고르기 + 본문 준비 (AI 호출 없음)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const list = pm.response.json().data;",
+              "const ids = list.filter(a => a.contentLength > 0).map(a => a.articleId);",
+              "pm.collectionVariables.set(\"articleIds\", JSON.stringify(ids));",
+              "console.log(\"articleIds\", ids, \"본문 못 가져옴\", list.filter(a => a.contentLength === 0).map(a => a.articleId));",
+              "pm.test(\"본문을 준비한 기사가 20건이다 (모자라면 serviceDate를 바꾼다)\", () => pm.expect(ids.length).to.eql(Number(pm.collectionVariables.get(\"limit\"))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "articles"
+          ],
+          "query": [
+            {
+              "key": "serviceDate",
+              "value": "{{serviceDate}}"
+            },
+            {
+              "key": "limit",
+              "value": "{{limit}}"
+            }
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/articles?serviceDate={{serviceDate}}&limit={{limit}}"
+        },
+        "description": "서비스일 추천 후보에서 카테고리를 돌아가며 20건을 고르고 본문을 서버 메모리에 둔다. 이후 모든 실행이 이 20건, 같은 본문을 쓴다. 서버를 다시 띄우면 1번부터 다시 한다."
+      }
+    },
+    {
+      "name": "2. BEFORE 1회차 (지금 배치 (모두 생각 켬))",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"BEFORE\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "비교는 warmCacheCostUsd(캐시가 데워진 조건의 비용)로 한다. 실행 결과는 Visualize 탭에 이번 실행과 지금까지 평균이 표로 나온다."
+      }
+    },
+    {
+      "name": "3. HYBRID 1회차 (첫 호출·수선 끔, 다시 쓰기만 켬)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"HYBRID\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "비교는 warmCacheCostUsd(캐시가 데워진 조건의 비용)로 한다. 실행 결과는 Visualize 탭에 이번 실행과 지금까지 평균이 표로 나온다."
+      }
+    },
+    {
+      "name": "4. BEFORE 2회차 (지금 배치 (모두 생각 켬))",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"BEFORE\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "비교는 warmCacheCostUsd(캐시가 데워진 조건의 비용)로 한다. 실행 결과는 Visualize 탭에 이번 실행과 지금까지 평균이 표로 나온다."
+      }
+    },
+    {
+      "name": "5. HYBRID 2회차 (첫 호출·수선 끔, 다시 쓰기만 켬)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"HYBRID\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "비교는 warmCacheCostUsd(캐시가 데워진 조건의 비용)로 한다. 실행 결과는 Visualize 탭에 이번 실행과 지금까지 평균이 표로 나온다."
+      }
+    },
+    {
+      "name": "6. BEFORE 3회차 (지금 배치 (모두 생각 켬))",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"BEFORE\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "비교는 warmCacheCostUsd(캐시가 데워진 조건의 비용)로 한다. 실행 결과는 Visualize 탭에 이번 실행과 지금까지 평균이 표로 나온다."
+      }
+    },
+    {
+      "name": "7. HYBRID 3회차 (첫 호출·수선 끔, 다시 쓰기만 켬)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"HYBRID\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "비교는 warmCacheCostUsd(캐시가 데워진 조건의 비용)로 한다. 실행 결과는 Visualize 탭에 이번 실행과 지금까지 평균이 표로 나온다."
+      }
+    },
+    {
+      "name": "8. (선택) REPAIR_OFF (수선만 끔)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"REPAIR_OFF\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "HYBRID가 실패를 늘리면, 가장 안전한 대안인 수선만 끄기를 같은 방식으로 3회 돌려 비교한다."
+      }
+    },
+    {
+      "name": "9. (선택) ALL_OFF (모두 끔, 참고용)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json().data;",
+              "const row = {",
+              "  variant: r.variant,",
+              "  succeeded: r.succeeded, failed: r.failed, failedArticleIds: r.failedArticleIds,",
+              "  calls: r.calls, full: r.callsByMode.full, repair: r.callsByMode.repair, regenerate: r.callsByMode.regenerate,",
+              "  avgOutputPerCall: r.avgOutputTokensPerCall,",
+              "  avgOutputFull: r.avgOutputTokensByMode.full, avgOutputRepair: r.avgOutputTokensByMode.repair, avgOutputRegenerate: r.avgOutputTokensByMode.regenerate,",
+              "  outputTokens: r.tokens.outputTokens, cacheWriteTokens: r.tokens.cacheWriteTokens,",
+              "  warmCacheCostUsd: r.warmCacheCostUsd, costPerSucceededUsd: r.costPerSucceededUsd, estimatedCostUsd: r.estimatedCostUsd",
+              "};",
+              "console.log(JSON.stringify(row));",
+              "// 실행할 때마다 결과를 쌓아 'results' 변수에 남긴다. 처음부터 다시 비교하려면 0번을 실행한다",
+              "const all = JSON.parse(pm.collectionVariables.get(\"results\") || \"[]\");",
+              "all.push(row);",
+              "pm.collectionVariables.set(\"results\", JSON.stringify(all));",
+              "const avg = v => {",
+              "  const xs = all.filter(x => x.variant === v);",
+              "  if (xs.length === 0) return null;",
+              "  const m = k => xs.reduce((s, x) => s + x[k], 0) / xs.length;",
+              "  return { variant: v, runs: xs.length, failed: m(\"failed\"), calls: m(\"calls\"), avgOutputPerCall: m(\"avgOutputPerCall\"), warmCacheCostUsd: m(\"warmCacheCostUsd\") };",
+              "};",
+              "const avgs = [\"BEFORE\", \"HYBRID\", \"REPAIR_OFF\", \"ALL_OFF\"].map(avg).filter(Boolean);",
+              "const before = avgs.find(a => a.variant === \"BEFORE\");",
+              "const tpl = `<style>td,th{padding:4px 8px;border:1px solid #ccc}</style>",
+              "<h4>이번 실행</h4><table><tr>{{#each row}}<th>{{@key}}</th>{{/each}}</tr><tr>{{#each row}}<td>{{this}}</td>{{/each}}</tr></table>",
+              "<h4>지금까지 평균 (BEFORE 대비 비용)</h4><table><tr><th>variant</th><th>runs</th><th>failed</th><th>calls</th><th>avgOutputPerCall</th><th>warmCacheCostUsd</th><th>vs BEFORE</th></tr>",
+              "{{#each avgs}}<tr><td>{{variant}}</td><td>{{runs}}</td><td>{{failed}}</td><td>{{calls}}</td><td>{{avgOutputPerCall}}</td><td>{{warmCacheCostUsd}}</td><td>{{diff}}</td></tr>{{/each}}</table>`;",
+              "avgs.forEach(a => a.diff = before ? ((a.warmCacheCostUsd / before.warmCacheCostUsd - 1) * 100).toFixed(1) + \"%\" : \"-\");",
+              "pm.visualizer.set(tpl, { row, avgs });",
+              "pm.test(\"모든 기사를 실험했다 (skipped가 있으면 1번부터 다시)\", () => pm.expect(r.skipped.length).to.eql(0));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"variant\": \"ALL_OFF\",\n  \"articleIds\": {{articleIds}}\n}"
+        },
+        "url": {
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "test",
+            "summary-thinking-experiment",
+            "run"
+          ],
+          "raw": "{{baseUrl}}/api/test/summary-thinking-experiment/run"
+        },
+        "description": "생각을 모두 끈 경우. 비용 하한과 실패 증가를 참고로 본다."
+      }
+    }
+  ]
+}

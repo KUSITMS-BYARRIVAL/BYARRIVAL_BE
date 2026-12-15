@@ -1,6 +1,7 @@
 package com.byarrival.domain.article.config;
 
 import com.anthropic.models.messages.OutputConfig;
+import com.byarrival.domain.ai.service.ClaudeThinking;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -13,6 +14,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param repairEffort 형식만 어긴 답을 본문 없이 고칠 때의 생각 깊이. 글자 수·어미만 고치면 되므로 깊게 생각하지 않아도 된다
  * @param concurrency 동시에 요약하는 기사 수
  * @param maxRetries  검증에 실패했을 때 어긴 규칙을 알려 주고 다시 요청하는 횟수. 최초 호출 이후 최대 3회(AI-05)
+ * @param thinking    첫 시도의 생각 설정. adaptive(비우면 기본, 모델 기본값으로 생각 켬)·disabled
+ * @param repairThinking 형식만 어긴 답을 본문 없이 고칠 때의 생각 설정
+ * @param regenerateThinking 근거·숫자를 어겨 본문과 함께 다시 쓰게 할 때의 생각 설정
  */
 @ConfigurationProperties(prefix = "ai.summary")
 public record ArticleSummaryProperties(
@@ -22,7 +26,10 @@ public record ArticleSummaryProperties(
     String regenerateEffort,
     String repairEffort,
     int concurrency,
-    int maxRetries
+    int maxRetries,
+    String thinking,
+    String repairThinking,
+    String regenerateThinking
 ) {
 
     public ArticleSummaryProperties {
@@ -47,6 +54,31 @@ public record ArticleSummaryProperties(
         if (maxRetries < 0 || maxRetries > 3) {
             throw new IllegalArgumentException("ai.summary.max-retries는 0 이상 3 이하여야 합니다.");
         }
+        // 잘못 적은 값은 배치가 돌 때가 아니라 띄울 때 알 수 있게 미리 읽어 본다
+        ClaudeThinking.from(thinking);
+        ClaudeThinking.from(repairThinking);
+        ClaudeThinking.from(regenerateThinking);
+    }
+
+    /**
+     * 생각 설정만 바꾼 복사본. 로컬 실험에서 같은 설정으로 생각만 달리해 비교할 때 쓴다.
+     */
+    public ArticleSummaryProperties withThinking(ClaudeThinking first, ClaudeThinking repair,
+        ClaudeThinking regenerate) {
+        return new ArticleSummaryProperties(model, maxTokens, effort, regenerateEffort, repairEffort, concurrency,
+            maxRetries, first.name(), repair.name(), regenerate.name());
+    }
+
+    public ClaudeThinking firstThinking() {
+        return ClaudeThinking.from(thinking);
+    }
+
+    public ClaudeThinking repairThinkingMode() {
+        return ClaudeThinking.from(repairThinking);
+    }
+
+    public ClaudeThinking regenerateThinkingMode() {
+        return ClaudeThinking.from(regenerateThinking);
     }
 
     public OutputConfig.Effort outputEffort() {

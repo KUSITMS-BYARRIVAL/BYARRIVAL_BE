@@ -75,6 +75,19 @@ class ClaudeClientTest {
         OutputConfig outputConfig = params.outputConfig().orElseThrow();
         assertThat(outputConfig.effort()).contains(OutputConfig.Effort.LOW);
         assertThat(outputConfig.format()).isPresent();
+        // 생각 설정을 따로 주지 않으면 보내지 않아 모델 기본값을 따른다
+        assertThat(params.thinking()).isEmpty();
+    }
+
+    @Test
+    void 생각을_끄도록_요청하면_생각_끄기를_담아_보낸다() {
+        respond("end_turn", "{\"title\":\"제목\",\"summary\":[\"하나\",\"둘\",\"셋\"]}");
+        ClaudeRequest request = new ClaudeRequest("claude-haiku-5-5", 4000, OutputConfig.Effort.LOW, "시스템 지시",
+            "<title>제목</title>", ClaudeThinking.DISABLED);
+
+        claudeClient.generate(request, Sample.class);
+
+        assertThat(sentParams.get().thinking().orElseThrow().isDisabled()).isTrue();
     }
 
     @Test
