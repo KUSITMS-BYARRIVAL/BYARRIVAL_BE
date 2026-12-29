@@ -29,7 +29,7 @@ public class SmalltalkQueryService {
     private final CategoryMappingService categoryMappingService;
 
     /**
-     * 그 서비스일의 스몰토크 중 볼 수 있는 것. 홈 에디터 픽과 16시 알림(첫 번째)이 이 순서를 따른다.
+     * 그 서비스일의 스몰토크 중 볼 수 있는 것. 홈 에디터 픽과 12:30 알림(첫 번째)이 이 순서를 따른다.
      */
     @Transactional(readOnly = true)
     public List<SmalltalkView> findAvailableOf(LocalDate serviceDate) {

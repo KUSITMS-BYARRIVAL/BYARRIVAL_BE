@@ -14,7 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 시각 기준 자동 알림(DCK-34). 출근 시각 기준 알림과 미완주 리마인드는 1분마다, 스몰토크는 매일 16:00에 보낸다.
+ * 시각 기준 자동 알림(DCK-34). 출근 시각 기준 알림과 미완주 리마인드는 1분마다, 스몰토크는 매일 12:30에 보낸다.
  * 블루/그린 전환 중 두 서버에서 함께 돌아도 유형별 하루 1번 제약으로 한 번만 저장된다.
  */
 @Slf4j
@@ -43,7 +43,7 @@ public class AutoNotificationScheduler {
         }
     }
 
-    @Scheduled(cron = "0 0 13 * * *", zone = ClockConfig.KST)
+    @Scheduled(cron = "0 30 12 * * *", zone = ClockConfig.KST)
     public void smalltalk() {
         try {
             smalltalkTrigger.run(ServiceDay.today(clock));
